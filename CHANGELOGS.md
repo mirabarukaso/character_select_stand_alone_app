@@ -1,3 +1,9 @@
+2026.12.02 v2.13.0      
+Replace the four View dropdowns with a multi-select View Tag Bar (chips, search/category picker, per-tag weight, drag reorder)      
+Add custom categories / catalog tags / colors in settings (`view_tags_user`); Random for every category; list aliases + chip hover translation #109       
+Migrate legacy `view_*` selections into `view_tag_items`; custom catalog stored in `settings/view_tags/view_tags_user.json` (shared, auto-created, not per profile)      
+
+
 2026.11.16 v2.12.3      
 Add `Send Tags` in `Image Info` now supports Moss Image bounding JSON import to `Bounding`       
 Bugs fix #107 #108       

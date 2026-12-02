@@ -13,10 +13,11 @@ import { compareAndMergeFavoriteLists } from './components/favoriteCharacters.js
 import { changeFontSize } from './components/myTextbox.js';
 import { set_prompt_textBox_Heights } from './components/componentsManager.js';
 import { applySavedLayout } from './uiLayout.js';
-import { refreshPromptViewToggles, refreshTabLabelHints } from './uiLayoutTabs.js';
+import { refreshTabLabelHints } from './uiLayoutTabs.js';
 import { DIFFUSION_DTYPE, FORGE_UNET_STORAGE_AUTOMATIC, SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } from '../types.js';
 import { FORGE_FP16_PLUGIN_URL, isFp16CastDtype, visibleDiffusionDtype, visibleForgeStorageDtype } from '../main/sageFp16Switch.js';
 import { cancelAutoRetry, isAutoRetryRunning } from './tools/autoRetry.js';
+import { characterDropdownWeights } from './viewTags.js';
 
 export async function callback_mySettingList(index, selectedValue) {    
     if(!globalThis.initialized)
@@ -369,19 +370,7 @@ export async function callback_myCharacterList_updateThumb(){
         globalThis.globalSettings.character2 = c2;
         globalThis.globalSettings.character3 = c3;
     }
-}
-
-export function callback_myViewList_Update(){
-    const v1 = globalThis.viewList.getValue()[0];
-    const v2 = globalThis.viewList.getValue()[1];
-    const v3 = globalThis.viewList.getValue()[2];
-    const v4 = globalThis.viewList.getValue()[3];
-
-    globalThis.globalSettings.view_angle = v1;
-    globalThis.globalSettings.view_camera = v2;
-    globalThis.globalSettings.view_background = v3;
-    globalThis.globalSettings.view_style = v4;
-    refreshPromptViewToggles();
+    globalThis.viewTagBar?.syncCharacters?.();
 }
 
 export async function callback_generate_start(runType='normal', dataPack=null){    
@@ -519,6 +508,7 @@ export function callback_regional_condition(trigger, dummy = false) {
         globalThis.prompt.positive.setTitle(LANG.api_prompt);
     }
     syncBoundingWithRegional(trigger);
+    globalThis.viewTagBar?.syncCharacters?.();
 }
 
 function syncBoundingWithRegional(regionalOn) {
@@ -706,17 +696,19 @@ async function update_thumb_select(value) {
     setDropdownLanguage('dropdown-character', [LANG.character1, LANG.character2, LANG.character3, LANG.original_character]);
     globalThis.characterList.setValueOnly(globalThis.globalSettings.language === 'en-US');
     globalThis.characterList.updateDefaults(SETTINGS.character1, SETTINGS.character2, SETTINGS.character3, 'None');
-    globalThis.characterList.setTextValue(0, SETTINGS.weights4dropdownlist[4]);
-    globalThis.characterList.setTextValue(1, SETTINGS.weights4dropdownlist[5]);
-    globalThis.characterList.setTextValue(2, SETTINGS.weights4dropdownlist[6]);
-    
+    {
+        const weights = characterDropdownWeights(SETTINGS.weights4dropdownlist);
+        globalThis.characterList.setTextValue(0, weights[0]);
+        globalThis.characterList.setTextValue(1, weights[1]);
+        globalThis.characterList.setTextValue(2, weights[2]);
 
-    // Regional Condition
-    setDropdownLanguage('dropdown-character-regional', [LANG.regional_character_left, LANG.regional_character_right, LANG.regional_origina_character_left, LANG.regional_origina_character_right]);
-    globalThis.characterListRegional.setValueOnly(globalThis.globalSettings.language === 'en-US');
-    globalThis.characterListRegional.updateDefaults(SETTINGS.character_left, SETTINGS.character_right, 'None', 'None');
-    globalThis.characterListRegional.setTextValue(0, SETTINGS.weights4dropdownlist[7]);
-    globalThis.characterListRegional.setTextValue(1, SETTINGS.weights4dropdownlist[8]);
+        // Regional Condition
+        setDropdownLanguage('dropdown-character-regional', [LANG.regional_character_left, LANG.regional_character_right, LANG.regional_origina_character_left, LANG.regional_origina_character_right]);
+        globalThis.characterListRegional.setValueOnly(globalThis.globalSettings.language === 'en-US');
+        globalThis.characterListRegional.updateDefaults(SETTINGS.character_left, SETTINGS.character_right, 'None', 'None');
+        globalThis.characterListRegional.setTextValue(0, weights[3]);
+        globalThis.characterListRegional.setTextValue(1, weights[4]);
+    }
 
     console.log('Thumbnail files loaded successfully.', FILES.characterListArray.length, 'characters available.');
 }

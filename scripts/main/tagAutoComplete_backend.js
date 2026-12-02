@@ -27,10 +27,45 @@ const groupNames = {
 
 class PromptManager {
     prompts = [];
+    promptByKey = new Map();
     lastCustomPrompt = "";
     previousCustomPrompt = "";
     dataLoaded = false;
     useTranslate = false;
+
+    rebuildPromptIndex() {
+        this.promptByKey = new Map();
+        for (const info of this.prompts) {
+            if (!info?.prompt) {
+                continue;
+            }
+            this.promptByKey.set(String(info.prompt).toLowerCase(), info);
+        }
+    }
+
+    lookupExact(text) {
+        const raw = String(text || '').trim();
+        if (!raw || !this.dataLoaded) {
+            return null;
+        }
+        if (raw.includes(',')) {
+            return null;
+        }
+        const underscored = raw.toLowerCase().replaceAll(' ', '_');
+        const info = this.promptByKey.get(underscored)
+            || this.promptByKey.get(raw.toLowerCase());
+        if (!info) {
+            return null;
+        }
+        const alias = info.aliases
+            ? String(info.aliases).split(',').map((part) => part.trim()).find(Boolean) || null
+            : null;
+        return {
+            prompt: info.prompt,
+            alias,
+            aliases: info.aliases || null,
+        };
+    }
 
     async loadPrompts(promptFilePath, translateFilePath = null, useTranslate = false) {    
         try {
@@ -61,6 +96,7 @@ class PromptManager {
             }
 
             this.sortPromptsByHeat();
+            this.rebuildPromptIndex();
             this.dataLoaded = true;
             console.log(CAT, `Loaded ${this.prompts.length} prompts.`);
         } catch (error) {
@@ -356,6 +392,10 @@ async function setupTagAutoCompleteBackend(){
             return tagGet(text);
         });
 
+        ipcMain.handle('tag-lookup', async (event, text) => {
+            return tagLookup(text);
+        });
+
         return tagBackend.dataLoaded;
     }
 
@@ -376,9 +416,14 @@ function tagGet(text) {
     return tagBackend.updateSuggestions(text);
 }
 
+function tagLookup(text) {
+    return tagBackend.lookupExact(text);
+}
+
 export {
     setupTagAutoCompleteBackend,
     tagReload,
-    tagGet
+    tagGet,
+    tagLookup,
 };
 

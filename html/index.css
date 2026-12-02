@@ -352,51 +352,6 @@ body.layout-is-resizing-full * {
     background-repeat: no-repeat;
 }
 
-.layout-tab-view-toggle {
-    flex: 0 0 auto;
-    width: 16px;
-    height: 16px;
-    margin: 0 0 0 4px;
-    padding: 0;
-    border-radius: 4px;
-    box-sizing: border-box;
-    cursor: pointer;
-    appearance: none;
-}
-
-.layout-tab-view-toggle img {
-    display: block;
-    width: 12px;
-    height: 12px;
-    margin: 1px auto 0;
-    pointer-events: none;
-}
-
-.layout-tab-host.layout-tab-multi > .layout-tab-view-dock {
-    margin: 2px 4px 6px;
-    padding: 0;
-    box-sizing: border-box;
-    overflow: visible;
-    background: transparent;
-    border: none;
-}
-
-.layout-tab-view-dock[hidden] {
-    display: none;
-}
-
-.layout-tab-view-dock .dropdown-view {
-    margin-top: 0;
-    padding: 0;
-    border-radius: 0;
-    background: transparent;
-    box-sizing: border-box;
-}
-
-.layout-tab-host.layout-tab-folded > .layout-tab-view-dock {
-    display: none;
-}
-
 [data-layout-id].layout-tab-hide-header-span [class$="-header-span"],
 [data-layout-id].layout-tab-hide-header-span .add-lora-header > .add-lora-span,
 [data-layout-id].layout-tab-hide-header-span .model-settings-header > .model-settings-span {
@@ -429,10 +384,31 @@ body.layout-is-resizing-full * {
     margin-top: 6px;
 }
 
-#generate-settings-static-left, #generate-settings-static-right {
-    min-height: 112px;
-    height: auto;
+#generate-settings-static-left,
+#generate-settings-static-right {
+    /* Keep left/right header panels the same outer height. */
+    box-sizing: border-box;
+    min-height: 140px;
+    height: 140px;
     margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+#generate-settings-static-left .generate-settings-slider {
+    margin-bottom: 0;
+}
+
+#generate-settings-static-left .generate-settings-size-row {
+    flex: 0 0 68px;
+    min-height: 68px;
+}
+
+#generate-settings-static-left .generate-settings-check-row {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: center;
 }
 
 [data-layout-empty-drag] {
@@ -451,17 +427,18 @@ body.layout-is-resizing-full * {
     cursor: grab;
 }
 
-#generate-settings-static-right {
-    display: flex;
-    flex-direction: column;
-}
-
 #generate-settings-static-right #generate-buttons-container {
+    flex: 0 0 68px;
     height: 68px;
     padding: 8px 10px;
     box-sizing: border-box;
     gap: 8px;
     justify-content: flex-start;
+}
+
+#generate-settings-static-right #generate-settings-static {
+    flex: 1 1 auto;
+    min-height: 0;
 }
 
 #generate-buttons-1 {

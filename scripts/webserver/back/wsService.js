@@ -16,12 +16,12 @@ import { Mutex } from 'async-mutex';
 import { getGlobalSettings, getSettingFiles, updateSettingFiles, loadSettings, saveSettings, deleteSettings,
     updateMiraITUSettingFiles, loadMiraITUSettings, saveMiraITUSettings
  } from '../../main/globalSettings.js';
-import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb } from '../../main/cachedFiles.js';
+import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb, getViewTagsUser, saveViewTagsUser } from '../../main/cachedFiles.js';
 import { getModelList, getModelListAll, getVAEList, getDiffusionModelList, getTextEncoderList,
     getLoRAList, getImageTaggerModels, updateModelAndLoRAList, getControlNetList,
     getUpscalerList, getADetailerList, getONNXList } from '../../main/modelList.js';
 import { updateWildcards, loadWildcard } from '../../main/wildCards.js';
-import { tagReload, tagGet } from '../../main/tagAutoComplete_backend.js';
+import { tagReload, tagGet, tagLookup } from '../../main/tagAutoComplete_backend.js';
 import { runComfyUI, runComfyUI_Regional, runComfyUI_ControlNet, runComfyUI_MiraITU, 
     openWsComfyUI, closeWsComfyUI, cancelComfyUI, python_runComfyUI } from '../../main/generate_backend_comfyui.js';
 import { runWebUI, runWebUI_Regional, cancelWebUI, startPollingWebUI, stopPollingWebUI, runWebUI_ControlNet, python_runWebUI,
@@ -659,6 +659,8 @@ const methodHandlers = {
 
   // cached files
   'getCachedFiles': ()=> getCachedFilesWithoutThumb(),
+  'getViewTagsUser': ()=> getViewTagsUser(),
+  'saveViewTagsUser': (params)=> saveViewTagsUser(params?.[0]),
 
   // fileHandlers
   'readFile': (params)=> loadFile(...params),
@@ -756,6 +758,7 @@ const methodHandlers = {
   // tag auto complete
   'tagReload': ()=> tagReload(),
   'tagGet': (params)=> tagGet(...params),
+  'tagLookup': (params)=> tagLookup(params?.[0]),
 
   // AI
   'remoteAI': (params)=> remoteAI(...params),

@@ -98,10 +98,6 @@ export async function setupSaveSettingsToggle() {
             globalThis.globalSettings.lora_slot = globalThis.lora.getValues();
             globalThis.globalSettings.ad_slot = globalThis.aDetailer.getValues();
 
-            const tag_angle = globalThis.viewList.getTextValue(0);
-            const tag_camera = globalThis.viewList.getTextValue(1);
-            const tag_background =  globalThis.viewList.getTextValue(2);
-            const tag_style = globalThis.viewList.getTextValue(3);
             const c1 = globalThis.characterList.getTextValue(0);
             const c2 = globalThis.characterList.getTextValue(1);
             const c3 = globalThis.characterList.getTextValue(2);
@@ -110,15 +106,21 @@ export async function setupSaveSettingsToggle() {
 
             // save prompt textBox heights
             globalThis.globalSettings.ptompt_textbox_heights = get_prompt_textBox_Heights();
+            globalThis.globalSettings.view_tag_items = globalThis.viewTagBar?.getItems?.() || [];
+            globalThis.globalSettings.view_tags_user = globalThis.globalSettings.view_tags_user
+                || globalThis.cachedFiles?.viewTagsUser
+                || { angle: [], camera: [], background: [], style: [], _colors: {} };
 
             const globalSettings = structuredClone(globalThis.globalSettings);
             delete globalSettings["lastLoadedSettings"];
 
-            globalSettings["weights4dropdownlist"] = [ 
-                tag_angle, tag_camera, tag_background, tag_style, // 0, 1, 2, 3
-                c1, c2, c3, // 4, 5, 6
-                r1, r2      // 7, 8
-            ];            
+            globalSettings.view_tag_items = globalThis.globalSettings.view_tag_items;
+            globalSettings.view_tags_user = globalThis.globalSettings.view_tags_user;
+            globalSettings.view_angle = 'None';
+            globalSettings.view_camera = 'None';
+            globalSettings.view_background = 'None';
+            globalSettings.view_style = 'None';
+            globalSettings.weights4dropdownlist = [c1, c2, c3, r1, r2];            
 
             let result;
             if (globalThis.inBrowser) {

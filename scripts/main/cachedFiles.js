@@ -3,6 +3,12 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { loadCSVFile, loadJSONFile } from './fileHandlers.js';
 import { requestDownloadOldThumbs, requestDownloadAnimaThumbs } from './downloadFiles.js';
+import { getGlobalSettings } from './globalSettings.js';
+import {
+    loadViewTagsUserFromDisk,
+    normalizeViewTagsUser,
+    saveViewTagsUserToDisk,
+} from './viewTagsUserStore.js';
 
 const CAT = '[FileCache]';
 
@@ -17,6 +23,36 @@ let cachedLoadingFailed = {};
 let cachedPrivacyBall = {};
 
 const appPath = app.isPackaged ? path.join(path.dirname(app.getPath('exe')), 'resources', 'app') : app.getAppPath();
+
+function syncViewTagsUserToSettings(catalog) {
+    const settings = getGlobalSettings();
+    if (settings) {
+        settings.view_tags_user = structuredClone(catalog);
+    }
+}
+
+function getViewTagsUser() {
+    const settings = getGlobalSettings();
+    if (settings?.view_tags_user) {
+        return structuredClone(normalizeViewTagsUser(settings.view_tags_user));
+    }
+    return structuredClone(loadViewTagsUserFromDisk());
+}
+
+function saveViewTagsUser(raw) {
+    const catalog = saveViewTagsUserToDisk(raw);
+    if (!catalog) {
+        return false;
+    }
+    syncViewTagsUserToSettings(catalog);
+    return true;
+}
+
+function hydrateViewTagsUserFromDisk() {
+    const catalog = loadViewTagsUserFromDisk();
+    syncViewTagsUserToSettings(catalog);
+    return catalog;
+}
 
 function loadFileEx(saveDir, fileName, dataPointer)
 {
@@ -77,6 +113,7 @@ function setupCachedFiles(thumbSelect) {
     const language = loadFileEx('data', 'language.json', cachedLanguages);        
     const oc_characters = loadFileEx('data', 'original_character.json', cachedOCCharacter);
     const view_tags = loadFileEx('data', 'view_tags.json', cachedViewTags);
+    hydrateViewTagsUserFromDisk();
 
     let filePath = path.join('data', 'imgs');
     const loadingWait = loadImageEx(filePath, 'loading_wait.png', cachedLoadingWait);
@@ -90,12 +127,16 @@ function setupCachedFiles(thumbSelect) {
             characters: cachedCharacter,
             ocCharacters: cachedOCCharacter,
             viewTags: cachedViewTags,
+            viewTagsUser: getViewTagsUser(),
             tagAssist: cachedTagAssist,
             loadingWait: cachedLoadingWait,
             loadingFailed: cachedLoadingFailed,
             privacyBall: cachedPrivacyBall
         };
     });
+
+    ipcMain.handle('get-view-tags-user', async () => getViewTagsUser());
+    ipcMain.handle('save-view-tags-user', async (event, payload) => saveViewTagsUser(payload));
 
     ipcMain.handle('update-cached-character-thumb', async (event, thumbSelect) => {
         return await updateCharacterThumb(thumbSelect);
@@ -113,6 +154,7 @@ function getCachedFiles() {
         characters: cachedCharacter,
         ocCharacters: cachedOCCharacter,
         viewTags: cachedViewTags,
+        viewTagsUser: getViewTagsUser(),
         tagAssist: cachedTagAssist,
         loadingWait: cachedLoadingWait,
         loadingFailed: cachedLoadingFailed,
@@ -127,6 +169,7 @@ function getCachedFilesWithoutThumb() {
         characters: cachedCharacter,
         ocCharacters: cachedOCCharacter,
         viewTags: cachedViewTags,
+        viewTagsUser: getViewTagsUser(),
         tagAssist: cachedTagAssist,
         loadingWait: cachedLoadingWait,
         loadingFailed: cachedLoadingFailed,
@@ -201,5 +244,8 @@ export {
     getCachedFiles,
     getCachedFilesWithoutThumb,
     getCharacterThumb,
-    updateCharacterThumb
+    updateCharacterThumb,
+    getViewTagsUser,
+    saveViewTagsUser,
+    hydrateViewTagsUserFromDisk,
 };

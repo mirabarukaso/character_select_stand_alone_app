@@ -118,8 +118,7 @@ function tabChrome(panel, column) {
         + (Number.parseFloat(style.borderTopWidth) || 0)
         + (Number.parseFloat(style.borderBottomWidth) || 0)
         + verticalMargin(tabHost)
-        + verticalSpace(tabHost.querySelector(':scope > .layout-tab-bar'))
-        + verticalSpace(tabHost.querySelector(':scope > .layout-tab-view-dock'));
+        + verticalSpace(tabHost.querySelector(':scope > .layout-tab-bar'));
 }
 
 function columnChrome(panel, column) {
@@ -1369,7 +1368,7 @@ export function setupBounding() {
         }
     });
 
-    const previewSource = '.prompt-common, .prompt-positive, .prompt-exclude, .jsonlist-container, .add-lora-container, .dropdown-character, .dropdown-view, .generate-tag-assist';
+    const previewSource = '.prompt-common, .prompt-positive, .prompt-exclude, .prompt-view-tags, .jsonlist-container, .add-lora-container, .dropdown-character, .generate-tag-assist';
     const onPreviewSource = (event) => {
         const target = event.target;
         if (!(target instanceof Element)) return;
@@ -1379,6 +1378,7 @@ export function setupBounding() {
     document.addEventListener('input', onPreviewSource, true);
     document.addEventListener('change', onPreviewSource, true);
     document.addEventListener('click', onPreviewSource, true);
+    document.addEventListener('view-tag-items-changed', () => schedulePreview());
 
     const host = stage.parentElement;
     if (host && typeof ResizeObserver !== 'undefined') {

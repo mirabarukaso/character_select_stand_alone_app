@@ -1,6 +1,6 @@
 import { updateLanguage } from '../language.js';
 import { decodeThumb } from '../customThumbGallery.js';
-import { callback_myCharacterList_updateThumb, callback_myViewList_Update } from '../callbacks.js'
+import { callback_myCharacterList_updateThumb } from '../callbacks.js'
 import { generateGUID } from '../slots/myLoRASlot.js'
 
 const CAT = '[myDropdown]'
@@ -231,50 +231,6 @@ export function myRegionalCharacterList(containerId, wai_characters, oc_characte
         } else {
             console.error(CAT, `[myDualCharacterList] Dropdown with containerId "${containerId}" not found.`);
         }
-    }
-    
-    return dropdown;
-}
-
-function handleViewOptions(options, filteredOptions, args, dropdownCount) {
-    const [data] = args;
-    if (typeof data !== 'object' || data === null || Object.keys(data).length !== dropdownCount) return;
-    
-    const keys = ['angle', 'camera', 'background', 'style'];
-    for (let index = 0; index < options.length; index++) {
-        const key = keys[index];
-        options[index] = [
-            { key: 'random', value: 'random' }, 
-            { key: 'none', value: 'none' }
-        ].concat(data[key].map(item => ({ key: item, value: item })));
-        filteredOptions[index] = [...options[index]];
-    }
-}
-
-export function myViewsList(containerId, view_tags) {    
-    const dropdown = createDropdown({
-        containerId: containerId,
-        dropdownCount: 4,
-        labelPrefixList: ['angle', 'camera', 'background', 'view'],
-        textboxIds: ['cd-view-angle', 'cd-view-camera', 'cd-view-background', 'cd-view-style'],
-        optionHandler: handleViewOptions,
-        callback_func: callback_myViewList_Update,
-        enableSearch: true,
-        enableOverlay: false,
-        valueOnly: true,
-        height: 30,
-        enableNumberInput: true
-    });
-
-    if (view_tags && dropdown) {
-        const labelPrefixList = `
-        ${globalThis.cachedFiles.language[globalThis.globalSettings.language].view_angle},
-        ${globalThis.cachedFiles.language[globalThis.globalSettings.language].view_camera},
-        ${globalThis.cachedFiles.language[globalThis.globalSettings.language].view_background},
-        ${globalThis.cachedFiles.language[globalThis.globalSettings.language].view_style}`;
-        dropdown.setOptions(view_tags, null, labelPrefixList, 'None', 'None', 'None', 'None', false);
-    } else if (!dropdown) {
-        console.error(CAT, `[myViewsList] Dropdown with containerId "${containerId}" not found.`);
     }
     
     return dropdown;

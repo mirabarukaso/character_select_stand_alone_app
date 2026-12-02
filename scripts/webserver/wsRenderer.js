@@ -106,6 +106,9 @@ async function init() {
             characterList: cachedFiles.characters,
             ocList: cachedFiles.ocCharacters,
             viewTags: cachedFiles.viewTags,
+            viewTagsUser: globalThis.globalSettings?.view_tags_user
+                || cachedFiles.viewTagsUser
+                || { angle: [], camera: [], background: [], style: [], _colors: {} },
             tagAssist: cachedFiles.tagAssist,            
             settingList: await sendWebSocketMessage({ type: 'API', method: 'getSettingFiles'}),
             loadingWait:`data:image/webp;base64,${cachedFiles.loadingWait.data}`,

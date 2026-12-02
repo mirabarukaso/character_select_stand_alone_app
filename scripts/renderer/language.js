@@ -4,6 +4,7 @@ import { SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } fr
 import { updateUiLayoutLanguage } from './uiLayout.js';
 import { GRID_SIZE_DEFAULT } from './customGallery.js';
 import { refreshFavoriteHotkeyButtons } from './components/myCollapsed.js';
+import { characterDropdownWeights } from './viewTags.js';
 
 const CAT = '[Language]'
 
@@ -105,8 +106,7 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     setDropdownLanguage('dropdown-character-regional', [LANG.regional_character_left, LANG.regional_character_right, LANG.regional_origina_character_left, LANG.regional_origina_character_right]);
     globalThis.characterListRegional.setValueOnly(globalThis.globalSettings.language === 'en-US');
 
-    // View List
-    setDropdownLanguage('dropdown-view', [LANG.view_angle, LANG.view_camera, LANG.view_background,LANG.view_style]);
+    globalThis.viewTagBar?.updateLanguage?.();
 
     // Gallery Thumb
     let labels = document.querySelector('#gallery-thumb-span');
@@ -278,21 +278,31 @@ export function updateSettings() {
     updateQueuePausedBorder();
 
     globalThis.characterList.updateDefaults(SETTINGS.character1, SETTINGS.character2, SETTINGS.character3, 'None');
-    globalThis.characterList.setTextValue(0, SETTINGS.weights4dropdownlist[4]);
-    globalThis.characterList.setTextValue(1, SETTINGS.weights4dropdownlist[5]);
-    globalThis.characterList.setTextValue(2, SETTINGS.weights4dropdownlist[6]);
-    globalThis.characterListRegional.updateDefaults(SETTINGS.character_left, SETTINGS.character_right, 'None', 'None');
-    globalThis.characterListRegional.setTextValue(0, SETTINGS.weights4dropdownlist[7]);
-    globalThis.characterListRegional.setTextValue(1, SETTINGS.weights4dropdownlist[8]);
+    {
+        const weights = characterDropdownWeights(SETTINGS.weights4dropdownlist);
+        globalThis.characterList.setTextValue(0, weights[0]);
+        globalThis.characterList.setTextValue(1, weights[1]);
+        globalThis.characterList.setTextValue(2, weights[2]);
+        globalThis.characterListRegional.updateDefaults(SETTINGS.character_left, SETTINGS.character_right, 'None', 'None');
+        globalThis.characterListRegional.setTextValue(0, weights[3]);
+        globalThis.characterListRegional.setTextValue(1, weights[4]);
+    }
     
     globalThis.generate.tag_assist.setValue(SETTINGS.tag_assist);
     globalThis.generate.wildcard_random.setValue(SETTINGS.wildcard_random);
 
-    globalThis.viewList.updateDefaults(SETTINGS.view_angle, SETTINGS.view_camera, SETTINGS.view_background, SETTINGS.view_style);
-    globalThis.viewList.setTextValue(0, SETTINGS.weights4dropdownlist[0]);  // tag_angle
-    globalThis.viewList.setTextValue(1, SETTINGS.weights4dropdownlist[1]);  // tag_camera
-    globalThis.viewList.setTextValue(2, SETTINGS.weights4dropdownlist[2]);  // tag_background
-    globalThis.viewList.setTextValue(3, SETTINGS.weights4dropdownlist[3]);  // tag_style
+    {
+        const catalog = SETTINGS.view_tags_user || { angle: [], camera: [], background: [], style: [], _colors: {} };
+        SETTINGS.view_tags_user = catalog;
+        if (globalThis.cachedFiles) {
+            globalThis.cachedFiles.viewTagsUser = catalog;
+        }
+        if (typeof globalThis.viewTagBar?.syncFromSettings === 'function') {
+            globalThis.viewTagBar.syncFromSettings();
+        } else {
+            globalThis.viewTagBar?.setItems?.(SETTINGS.view_tag_items || []);
+        }
+    }
 
     // need more careful for sampler and scheduler due to different list
     if (SETTINGS.api_interface==='ComfyUI') {

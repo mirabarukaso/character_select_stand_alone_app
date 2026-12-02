@@ -233,9 +233,12 @@ function rewriteStandardVaeNode(node, mapping, mode) {
 
 function patchMiraVaeMode(node, mode) {
   const inputs = node.inputs && typeof node.inputs === 'object' ? { ...node.inputs } : {};
-  const nextMode = mode === 'direct' || mode === 'tiled'
-    ? mode
-    : (inputs.mode === 'tiled' || inputs.mode === 'direct' ? inputs.mode : 'direct');
+  let nextMode = mode;
+  if (nextMode !== 'direct' && nextMode !== 'tiled') {
+    nextMode = inputs.mode === 'tiled' || inputs.mode === 'direct'
+      ? inputs.mode
+      : 'direct';
+  }
   return {
     ...node,
     inputs: {

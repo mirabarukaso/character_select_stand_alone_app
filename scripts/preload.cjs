@@ -119,6 +119,8 @@ contextBridge.exposeInMainWorld('api', {
   updateMiraITUSettingFiles: async () => ipcRenderer.invoke('update-all-miraitu-setting-files'),
   // cachedFiles
   getCachedFiles: async () => ipcRenderer.invoke('get-cached-files'),
+  getViewTagsUser: async () => ipcRenderer.invoke('get-view-tags-user'),
+  saveViewTagsUser: async (payload) => ipcRenderer.invoke('save-view-tags-user', payload),
   updateCachedCharacterThumb: async (thumbSelect) => ipcRenderer.invoke('update-cached-character-thumb', thumbSelect),
   // downloadFiles
   downloadURL: async () => ipcRenderer.invoke('download-url', url, filePath),
@@ -138,6 +140,7 @@ contextBridge.exposeInMainWorld('api', {
   // Tag Auto Complete
   tagReload: async () => ipcRenderer.invoke('tag-reload'),
   tagGet: async (text) => ipcRenderer.invoke('tag-get-suggestions', text),
+  tagLookup: async (text) => ipcRenderer.invoke('tag-lookup', text),
   // AI
   remoteAI: async (options) => ipcRenderer.invoke('request-ai-remote', options),
   localAI: async (options) => ipcRenderer.invoke('request-ai-local', options),

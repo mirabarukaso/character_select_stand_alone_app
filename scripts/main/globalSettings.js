@@ -2,6 +2,7 @@ import { app, ipcMain } from 'electron';
 import path from 'node:path';
 import { loadJSONFile } from './fileHandlers.js';
 import * as fs from 'node:fs';
+import { emptyViewTagsUser, loadViewTagsUserFromDisk } from './viewTagsUserStore.js';
 
 const CAT = '[GlobalSettings]'
 const appPath = app.isPackaged ? path.join(path.dirname(app.getPath('exe')), 'resources', 'app') : app.getAppPath();
@@ -13,8 +14,15 @@ function setPreserveWsServiceSettings(fn) {
     preserveWsServiceSettings = typeof fn === 'function' ? fn : null;
 }
 
+/** Files below this schema use legacy view_* / 9-slot weights migration on load. */
+const SETTINGS_SCHEMA_VERSION = '2.13.0';
+
+function currentAppVersion() {
+    return app.getVersion();
+}
+
 const defaultSettings = {
-    "version": "2.9.6",
+    "version": currentAppVersion(),
 
     "ws_service": false,
     "ws_addr": '0.0.0.0',
@@ -67,10 +75,20 @@ const defaultSettings = {
     "character_left": "None",
     "character_right": "None",
     
+    // Legacy view_* kept for one-shot migration from old settings files.
     "view_angle": "None",
     "view_camera": "None",
     "view_background": "None",
     "view_style": "None",
+    "view_tag_items": [],
+    // In-memory mirror of settings/view_tags/view_tags_user.json (not stored in profile JSON).
+    "view_tags_user": {
+        "angle": [],
+        "camera": [],
+        "background": [],
+        "style": [],
+        "_colors": {}
+    },
     
     "api_model_sampler" : "euler_ancestral", 
     "api_model_scheduler" : "normal",
@@ -160,11 +178,102 @@ const defaultSettings = {
     "hotkey_favorite_del": { "ctrl": false, "alt": true, "shift": false, "key": "q" },
 
     "generate_auto_start": true,
-    //4:3:2=9 views 0-3, characters 4-6, regional characters 7-8
-    "weights4dropdownlist": [1,1,1,1, 1,1,1, 1,1], 
+    // characters 0-2, regional characters 3-4 (legacy 9-slot files migrate on load)
+    "weights4dropdownlist": [1, 1, 1, 1, 1],
 
     "gallery_preview": true,
     "gallery_grid_size": 200,
+}
+
+const VIEW_TAG_CATEGORIES = ['angle', 'camera', 'background', 'style'];
+const LEGACY_VIEW_KEYS = ['view_angle', 'view_camera', 'view_background', 'view_style'];
+
+function parseVersionParts(version) {
+    return String(version || '0')
+        .split(/[^\d]+/)
+        .filter(Boolean)
+        .slice(0, 3)
+        .map((part) => Number.parseInt(part, 10) || 0)
+        .concat([0, 0, 0])
+        .slice(0, 3);
+}
+
+function isVersionBelow(version, target) {
+    const left = parseVersionParts(version);
+    const right = parseVersionParts(target);
+    for (let index = 0; index < 3; index += 1) {
+        if (left[index] < right[index]) {
+            return true;
+        }
+        if (left[index] > right[index]) {
+            return false;
+        }
+    }
+    return false;
+}
+
+function normalizeCharacterWeights(rawWeights, fromLegacyNineSlot) {
+    const source = Array.isArray(rawWeights) ? rawWeights : [];
+    const characterSource = fromLegacyNineSlot ? source.slice(4, 9) : source;
+    return [1, 1, 1, 1, 1].map((fallback, index) => {
+        const parsed = Number.parseFloat(characterSource[index]);
+        return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+    });
+}
+
+function migrateViewTagSettings(settings) {
+    if (!settings || typeof settings !== 'object') {
+        return settings;
+    }
+
+    if (!Array.isArray(settings.view_tag_items)) {
+        settings.view_tag_items = [];
+    }
+
+    const fromLegacy = isVersionBelow(settings.version, SETTINGS_SCHEMA_VERSION);
+    const rawWeights = Array.isArray(settings.weights4dropdownlist) ? settings.weights4dropdownlist : [];
+    const legacyNineSlot = fromLegacy && rawWeights.length >= 9;
+
+    if (fromLegacy) {
+        const needsViewMigrate = settings.view_tag_items.length === 0 && LEGACY_VIEW_KEYS.some((key) => {
+            const value = settings[key];
+            return value && String(value).toLowerCase() !== 'none';
+        });
+        // Legacy weights layout: [view0..view3, char0..char2, regional0..1].
+        const viewWeights = legacyNineSlot ? rawWeights.slice(0, 4) : [1, 1, 1, 1];
+
+        if (needsViewMigrate) {
+            for (let index = 0; index < VIEW_TAG_CATEGORIES.length; index++) {
+                const raw = settings[LEGACY_VIEW_KEYS[index]];
+                if (!raw || String(raw).toLowerCase() === 'none') {
+                    continue;
+                }
+                const isRandom = String(raw).toLowerCase() === 'random';
+                const weight = Number.parseFloat(viewWeights[index]);
+                settings.view_tag_items.push({
+                    text: isRandom ? 'random' : String(raw),
+                    weight: Number.isFinite(weight) && weight > 0 ? weight : 1,
+                    category: VIEW_TAG_CATEGORIES[index],
+                    ...(isRandom ? { random: true } : {}),
+                });
+            }
+        }
+
+        settings.weights4dropdownlist = normalizeCharacterWeights(rawWeights, legacyNineSlot);
+        settings.version = currentAppVersion();
+        console.log(CAT, `Upgraded settings schema from legacy to ${settings.version}`);
+    } else {
+        settings.weights4dropdownlist = normalizeCharacterWeights(rawWeights, false);
+    }
+
+    for (const key of LEGACY_VIEW_KEYS) {
+        settings[key] = 'None';
+    }
+
+    // Shared catalog lives in settings/view_tags/view_tags_user.json, not profile JSON.
+    settings.view_tags_user = loadViewTagsUserFromDisk() || emptyViewTagsUser();
+
+    return settings;
 }
 
 function applySettingsFile(mySettings) {
@@ -176,6 +285,7 @@ function applySettingsFile(mySettings) {
             console.warn(CAT, `Key "${key}" not found in globalSettings. Ignoring.`);
         }
     }
+    migrateViewTagSettings(globalSettings);
 }
 
 function setupGlobalSettings() { 
@@ -244,7 +354,20 @@ function saveSettings(fineName, settings) {
         return false;
     }
 
-    const settingsDir = path.join(appPath, 'settings', fineName.replaceAll(/[/|\\:*?"<>]/g, " "));
+    // Persist in the current schema; version follows the running app.
+    settings.version = currentAppVersion();
+    if (!Array.isArray(settings.view_tag_items)) {
+        settings.view_tag_items = [];
+    }
+    settings.weights4dropdownlist = normalizeCharacterWeights(settings.weights4dropdownlist, false);
+    for (const key of LEGACY_VIEW_KEYS) {
+        settings[key] = 'None';
+    }
+    // Shared catalog is settings/view_tags/view_tags_user.json — never embed in profile files.
+    const sharedViewTagsUser = settings.view_tags_user;
+    delete settings.view_tags_user;
+
+    const settingsDir = path.join(appPath, 'settings', fineName.replaceAll(/[/|\\:*?"<>']/g, " "));
     const settingsParentDir = path.join(appPath, 'settings');
 
     try {
@@ -260,9 +383,15 @@ function saveSettings(fineName, settings) {
 
         const settingsJson = JSON.stringify(settings, null, 2);    
         fs.writeFileSync(settingsDir, settingsJson, 'utf8');
+        if (sharedViewTagsUser !== undefined) {
+            settings.view_tags_user = sharedViewTagsUser;
+        }
         console.log(CAT, `Successfully saved settings to: ${settingsDir}`);
         return true;
     } catch (err) {
+        if (sharedViewTagsUser !== undefined) {
+            settings.view_tags_user = sharedViewTagsUser;
+        }
         console.error(CAT, `Failed to save settings to ${settingsDir}: ${err.message}`);
         return false;
     }

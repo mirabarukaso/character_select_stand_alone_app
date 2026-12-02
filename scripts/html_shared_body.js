@@ -76,7 +76,6 @@ export const sharedBodyHTML = `
               <div class="generate-cfg"></div>
               <div class="generate-step"></div>
             </div>
-            <div class="dropdown-view"></div>
             <div class="generate-settings-slider generate-settings-check-row">
               <div class="generate-tag-assist"></div>
               <div class="generate-refiner-dummy"></div>
@@ -458,6 +457,7 @@ export const sharedBodyHTML = `
               <div class="prompt-textbox-full-preview"></div>
             </div>
             <div class="prompt-common">common</div>
+            <div class="prompt-view-tags"></div>
             <div class="prompt-positive">positive</div>
             <div class="prompt-positive-right">positive-right</div>
             <div class="prompt-negative">negative</div>

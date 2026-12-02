@@ -1216,7 +1216,7 @@ function bindHostDrag(host) {
     bar.addEventListener('pointerdown', (event) => {
         const armed = isDragArmed(host);
         const onCollapse = event.target.closest('.layout-tab-collapse');
-        const onEnable = event.target.closest('.layout-tab-enable, .layout-tab-view-toggle');
+        const onEnable = event.target.closest('.layout-tab-enable');
         if (onEnable) {
             noteHintGesture(host);
             return;

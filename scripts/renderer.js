@@ -3,7 +3,8 @@ import { setupGallery, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_STEP, GRID_SIZE_D
 import { setupThumbOverlay, setupThumb } from './renderer/customThumbGallery.js';
 import { setupSuggestionSystem } from './renderer/tagAutoComplete.js';
 import { setupButtonOverlay, customCommonOverlay } from './renderer/customOverlay.js';
-import { myCharacterList, myRegionalCharacterList, myViewsList, myLanguageList, mySimpleList } from './renderer/components/myDropdown.js';
+import { myCharacterList, myRegionalCharacterList, myLanguageList, mySimpleList } from './renderer/components/myDropdown.js';
+import { setupViewTagBar } from './renderer/components/myViewTagBar.js';
 import { callback_mySettingList, callback_api_model_select, callback_api_model_type, callback_api_interface, callback_forge_fp16_switch, notifySageFp16Cast, 
     callback_generate_start, callback_generate_skip, callback_generate_skip_current, callback_generate_cancel,
     callback_regional_condition, callback_controlnet, callback_adetailer, callback_queue_autostart,
@@ -173,7 +174,6 @@ export async function setupHeader(SETTINGS, FILES, LANG){
 
 export async function setupLeftRight(SETTINGS, FILES, LANG) {
     // Init Left
-    globalThis.viewList = myViewsList('dropdown-view', FILES.viewTags);        
     setupGallery('gallery-main-main');        
     globalThis.infoBox = {
         image: setupInfoBox('image-infobox-main', LANG.output_info, '', true, 320),            
@@ -565,6 +565,8 @@ export async function createPrompt(SETTINGS, FILES, LANG) {
             {min:6, max:22, step:1, defaultValue:14, tooltipValue: true}, callback_ptompt_textbox_fontsize, true
         )
     }
+    globalThis.viewTagBar = setupViewTagBar('prompt-view-tags');
+    globalThis.viewTagBar?.syncFromSettings?.();
     console.log('Creating setupSuggestionSystem');
     setupSuggestionSystem();
 }
@@ -603,7 +605,10 @@ export async function createRegional(SETTINGS, FILES, LANG) {
     console.log('Creating globalThis.regional');
     globalThis.regional = {
         swap: setupCheckbox('regional-condition-swap', LANG.regional_swap, SETTINGS.regional_swap, true,
-            (value) => { globalThis.globalSettings.regional_swap = value; }),
+            (value) => {
+                globalThis.globalSettings.regional_swap = value;
+                globalThis.viewTagBar?.syncCharacters?.();
+            }),
         overlap_ratio: setupSlider('regional-condition-overlap-ratio', LANG.regional_overlap_ratio, {min:0, max:200, step:10, defaultValue:SETTINGS.regional_overlap_ratio},
             (value) => { globalThis.globalSettings.regional_overlap_ratio = value; }),
         image_ratio: setupSlider('regional-condition-image-ratio', LANG.regional_image_ratio, {min:10, max:90, step:5, defaultValue:SETTINGS.regional_image_ratio},
@@ -654,7 +659,10 @@ async function init(){
             tagAssist: cachedFiles.tagAssist,
 
             ocList: cachedFiles.ocCharacters,
-            viewTags: cachedFiles.viewTags,            
+            viewTags: cachedFiles.viewTags,
+            viewTagsUser: globalThis.globalSettings?.view_tags_user
+                || cachedFiles.viewTagsUser
+                || { angle: [], camera: [], background: [], style: [], _colors: {} },
             settingList: await globalThis.api.getSettingFiles(),
             loadingWait:`data:image/webp;base64,${cachedFiles.loadingWait.data}`,
             loadingFailed:`data:image/webp;base64,${cachedFiles.loadingFailed.data}`,

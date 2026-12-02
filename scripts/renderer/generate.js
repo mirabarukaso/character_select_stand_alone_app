@@ -11,6 +11,12 @@ import { filterPrompts } from './tools/promptFilter.js';
 import { isAutoRetryRunning, startAutoRetry } from './tools/autoRetry.js';
 import { formatBoundingPreview, finalizePositivePrompt } from './bounding.js';
 import { readForgeDtypeSettings } from '../main/sageFp16Switch.js';
+import {
+    formatViewTagOutput,
+    mergeViewTagsCatalog,
+    normalizeViewTagItems,
+    resolveRandomViewTag,
+} from './viewTags.js';
 
 
 export const REPLACE_AI_MARK = '_|REPLACE_AI_PROMPT|_';
@@ -159,10 +165,9 @@ export function hashHiresSubmit(seed) {
         characterWeights: [0, 1, 2, 3].map((index) => (
             typeof characterList?.getTextValue === 'function' ? characterList.getTextValue(index) : ''
         )),
-        views: typeof globalThis.viewList?.getValue === 'function' ? globalThis.viewList.getValue() : [],
-        viewWeights: [0, 1, 2, 3].map((index) => (
-            typeof globalThis.viewList?.getTextValue === 'function' ? globalThis.viewList.getTextValue(index) : ''
-        )),
+        views: typeof globalThis.viewTagBar?.getItems === 'function'
+            ? globalThis.viewTagBar.getItems()
+            : (globalThis.globalSettings?.view_tag_items || []),
         hf: {
             model: readComponentValue(globalThis.hifix?.model),
             scale: readComponentValue(globalThis.hifix?.scale),
@@ -197,51 +202,32 @@ export function clearHiresSubmitHash() {
     }
 }
 
-function createViewTag(view_list, in_tag, seed, weight) {
-    let out_tag = '';
-
-    if (in_tag.toLowerCase() === 'random') {
-        if (!globalThis.cachedFiles.viewTags[view_list]) {
-            console.error( `[createViewTag] Invalid view_list: ${view_list}`);
-            return '';
-        }
-        const tags = globalThis.cachedFiles.viewTags[view_list];
-        const index = seed % tags.length;
-        const selectedIndex = (index === 0 || index === 1) ? 2 : index;
-        out_tag = `${tags[selectedIndex].toLowerCase()}`;
-    } else if (in_tag.toLowerCase() === 'none') {
-        return '';
-    } else {
-        out_tag = `${in_tag.toLowerCase()}`;
-    }
-
-    out_tag = out_tag.trim().replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`);
-    if(out_tag !== '' && weight !== 1) {
-        out_tag = `(${out_tag}:${weight})`;
-    }
-    return out_tag;
-}
-
 export function getViewTags(seed) {
-    const tag_angle = createViewTag('angle', globalThis.viewList.getValue()[0], seed, globalThis.viewList.getTextValue(0));
-    const tag_camera = createViewTag('camera', globalThis.viewList.getValue()[1], seed, globalThis.viewList.getTextValue(1));
-    const tag_background = createViewTag('background', globalThis.viewList.getValue()[2], seed, globalThis.viewList.getTextValue(2));
-    const tag_style = createViewTag('style', globalThis.viewList.getValue()[3], seed, globalThis.viewList.getTextValue(3));
+    const items = normalizeViewTagItems(
+        globalThis.viewTagBar?.getItems?.()
+        ?? globalThis.globalSettings?.view_tag_items
+    );
+    if (items.length === 0) {
+        return '';
+    }
 
-    let combo = '';
-    if(tag_angle !== '') 
-        combo += `${tag_angle}, `;
-
-    if(tag_camera !== '') 
-        combo += `${tag_camera}, `;
-
-    if(tag_background !== '') 
-        combo += `${tag_background}, `;
-
-    if(tag_style !== '') 
-        combo += `${tag_style}, `;
-
-    return combo;
+    const catalog = mergeViewTagsCatalog(
+        globalThis.cachedFiles?.viewTags,
+        globalThis.globalSettings?.view_tags_user
+        || globalThis.cachedFiles?.viewTagsUser
+    );
+    const parts = [];
+    for (const item of items) {
+        let text = item.text;
+        if (item.random) {
+            text = resolveRandomViewTag(item.category, seed, catalog);
+        }
+        const formatted = formatViewTagOutput(text, item.weight);
+        if (formatted) {
+            parts.push(formatted);
+        }
+    }
+    return parts.length ? `${parts.join(', ')}, ` : '';
 }
 
 async function createCharacters(index, seeds) {
@@ -666,7 +652,7 @@ export function composePositivePreview() {
         }
         const seedValue = Number(globalThis.generate?.seed?.getValue?.());
         const seed = Number.isFinite(seedValue) && seedValue >= 0 ? seedValue : 0;
-        const views = globalThis.viewList?.getValue ? getViewTags(seed) : '';
+        const views = getViewTags(seed);
         const api = globalThis.generate?.api_interface?.getValue?.() || 'None';
         const { pos, lora } = getPrompts(previewCharacterTags(), views, '', api, -1, seed);
         return lora ? `${pos}\n${lora}` : pos;
@@ -682,7 +668,7 @@ export function composePositiveForAi() {
     try {
         const seedValue = Number(globalThis.generate?.seed?.getValue?.());
         const seed = Number.isFinite(seedValue) && seedValue >= 0 ? seedValue : 0;
-        const views = globalThis.viewList?.getValue ? getViewTags(seed) : '';
+        const views = getViewTags(seed);
         const api = globalThis.generate?.api_interface?.getValue?.() || 'None';
         return getPrompts(previewCharacterTags(), views, '', api, -1, seed).pos || '';
     } catch (error) {
@@ -754,7 +740,7 @@ export function composeFullPromptPreview() {
         }
 
         const seed = getPreviewSeed();
-        const views = globalThis.viewList?.getValue ? getViewTags(seed) : '';
+        const views = getViewTags(seed);
         const api = globalThis.generate?.api_interface?.getValue?.() || 'None';
         const { pos, posc, lora } = getPrompts(previewCharacterTags(), views, '', api, -1, seed);
         const { negativeColor, brownColor, loraColor } = getPreviewThemeColors();
