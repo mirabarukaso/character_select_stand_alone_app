@@ -10,7 +10,7 @@
   "scripts": {
     "test": "node --experimental-test-module-mocks --test",
     "start": "electron .",
-    "package": "electron-packager ./ saa --platform=win32 --out=release --overwrite --ignore=^/settings/[^/]+\\.json$ --ignore=^/settings/ui_layout/ --ignore=^/settings/view_tags/ --ignore=^/models/tagger/^.*\\.onnx --ignore=^/models/tagger/^.*\\.json --ignore=^/models/tagger/^.*\\.csv --ignore=^/html/ca/^.*\\.pem --ignore=^/examples/^.*\\.png --ignore=^/scripts/python/thumb-compare/data/^.*\\.* --ignore=^/scripts/python/thumb-compare/output/^.*\\.* --ignore=^/scripts/python/thumb-compare/thumb_image^.*/^.*\\.webp",
+    "package": "electron-packager ./ saa --platform=win32 --out=release --overwrite --ignore=/settings/[A-Za-z0-9_.-]+\\.json$ --ignore=/settings/ui_layout/(?!_global\\.json$) --ignore=/settings/view_tags --ignore=/settings/ai --ignore=/models/tagger/.*\\.onnx$ --ignore=/models/tagger/.*\\.json$ --ignore=/models/tagger/.*\\.csv$ --ignore=/html/ca/.*\\.pem$ --ignore=/examples/.*\\.png$ --ignore=/scripts/python/thumb-compare/data/ --ignore=/scripts/python/thumb-compare/output/ --ignore=/scripts/python/thumb-compare/thumb_image",
     "package_mac": "electron-packager ./ saa --platform=darwin --out=release --overwrite"
   },
   "devDependencies": {
