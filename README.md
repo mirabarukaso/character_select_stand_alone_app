@@ -15,10 +15,6 @@ A Stand Alone App with AI prompt, Semi-auto Tag Complete and ComfyUI/Forge Neo(W
 
 <img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/overall01.png" width=45%><img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/overall03.png" width=45%>
 
-**Chip Prompt** — Pin tags out of `Common` / `Positive` into colored chip bars (top or bottom), keep free text in the box, then generate from chips + text together. Extract with `Shift+Enter` or right-click; drag to reorder or dock; click a chip to edit weight / text. Category colors follow Danbooru / E621 / Character shells (shared settings).     
-
-<img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/chip_prompt.png" width=45%>
-
 | Verified | [ComfyUI](https://github.com/comfyanonymous/ComfyUI)  | [Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) |
 | --- | --- | --- | 
 | Release | 0.45.3 | 2.31.0 |
