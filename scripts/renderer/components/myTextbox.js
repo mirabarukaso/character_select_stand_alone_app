@@ -432,17 +432,21 @@ export function setupInfoBox(containerId, initialTitle = '', initialContent = ''
 }
 
 /**
- * Dynamically adjust font size for textboxes and infoboxes
+ * Dynamically adjust font size for textboxes, infoboxes, view-tag chips, and pinned chips.
  * @param {string|number} fontSize - Size value, e.g., '14px', '1.2rem', or number 14
  */
 export function changeFontSize(fontSize, lineHeight = '1.4') {
     const formattedFontSize = typeof fontSize === 'number' ? `${fontSize}px` : fontSize;
 
+    // Shared token — view tags / pinned chips read this via CSS.
+    document.documentElement.style.setProperty('--prompt-font-size', formattedFontSize);
+    document.documentElement.style.setProperty('--prompt-line-height', String(lineHeight));
+
     const selectors = [
         '[class*="myTextbox-"][class*="-textarea"]',
         '[class*="myInfoBox-"][class*="-content"]',
         '[class*="myInfoBox-"][class*="-content"] pre',
-        '.prompt-full-preview-pre'
+        '.prompt-full-preview-pre',
     ];
 
     const elements = document.querySelectorAll(selectors.join(', '));

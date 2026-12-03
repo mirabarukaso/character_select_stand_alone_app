@@ -1,3 +1,5 @@
+import { formatTagForPrompt } from './tagAutoComplete.js';
+
 export const VIEW_TAG_CATEGORIES = ['angle', 'camera', 'background', 'style'];
 export const VIEW_TAG_COLORS_KEY = '_colors';
 
@@ -183,7 +185,8 @@ export function normalizeViewTagItem(item) {
         ? rawCategory
         : (sanitizeCategoryKey(rawCategory) || 'custom');
     const random = Boolean(item.random) || String(item.text || '').toLowerCase() === 'random';
-    const text = random ? 'random' : String(item.text || '').trim();
+    // Persist with spaces; underscores are only for autocomplete search queries.
+    const text = random ? 'random' : String(item.text || '').trim().replaceAll('_', ' ');
     if (!text) {
         return null;
     }
@@ -191,6 +194,8 @@ export function normalizeViewTagItem(item) {
         text,
         weight: normalizeViewTagWeight(item.weight),
         category,
+        // Default on; false keeps the chip but skips prompt insertion.
+        enabled: item.enabled !== false,
         ...(random ? { random: true } : {}),
     };
 }
@@ -244,11 +249,16 @@ export function characterDropdownWeights(weights) {
 }
 
 export function formatViewTagOutput(text, weight) {
-    let out = String(text || '').trim().toLowerCase();
+    const raw = String(text || '').trim();
+    if (!raw) {
+        return '';
+    }
+    // Same rules as prompt autocomplete insert (parens escape, colon adjust, etc.).
+    // Keep historic view-tag lowercasing before that pass.
+    const out = formatTagForPrompt(raw.toLowerCase());
     if (!out) {
         return '';
     }
-    out = out.replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`);
     const parsedWeight = Number.parseFloat(weight);
     if (Number.isFinite(parsedWeight) && parsedWeight !== 1) {
         return `(${out}:${parsedWeight})`;

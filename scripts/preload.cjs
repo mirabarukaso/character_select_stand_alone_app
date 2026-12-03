@@ -121,6 +121,8 @@ contextBridge.exposeInMainWorld('api', {
   getCachedFiles: async () => ipcRenderer.invoke('get-cached-files'),
   getViewTagsUser: async () => ipcRenderer.invoke('get-view-tags-user'),
   saveViewTagsUser: async (payload) => ipcRenderer.invoke('save-view-tags-user', payload),
+  getPromptTagStyles: async () => ipcRenderer.invoke('get-prompt-tag-styles'),
+  savePromptTagStyles: async (payload) => ipcRenderer.invoke('save-prompt-tag-styles', payload),
   updateCachedCharacterThumb: async (thumbSelect) => ipcRenderer.invoke('update-cached-character-thumb', thumbSelect),
   // downloadFiles
   downloadURL: async () => ipcRenderer.invoke('download-url', url, filePath),

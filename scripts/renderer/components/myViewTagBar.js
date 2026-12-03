@@ -1,5 +1,7 @@
 import { sendWebSocketMessage } from '../../webserver/front/wsRequest.js';
+import { setupCheckbox } from './myCheckbox.js';
 import { isDialogOpen, showDialog } from './myDialog.js';
+import { setupSlider } from './mySlider.js';
 import {
     VIEW_TAG_CATEGORIES,
     addViewTagItem,
@@ -14,7 +16,8 @@ import {
     normalizeViewTagsCatalog,
     packUserViewTags,
     readCategoryColors,
-} from '../viewTags.js';
+} from '../prompt/viewTags.js';
+import { lookupTagHoverTip } from '../prompt/promptTagMode.js';
 
 const CAT = '[ViewTagBar]';
 const aliasCache = new Map();
@@ -30,6 +33,16 @@ function categoryLabel(category) {
     if (category === 'background') return L.view_background || 'Background';
     if (category === 'style') return L.view_style || 'Style';
     return category || L.view_tag_custom || 'Custom';
+}
+
+function itemKey(item) {
+    if (!item) {
+        return '';
+    }
+    if (item.random) {
+        return `random:${item.category}`;
+    }
+    return `${item.category}:${String(item.text || '').toLowerCase()}`;
 }
 
 function categoryClass(category) {
@@ -96,28 +109,72 @@ function formatCharacterChipText(name, weight) {
     return base;
 }
 
+function isCharacterRandomLabel(name) {
+    const value = String(name ?? '').trim().toLowerCase();
+    return value === 'random'
+        || value === 'random all'
+        || value === 'random fav'
+        || value === 'random_fav';
+}
+
+/**
+ * English UI (valueOnly) shows character prompt tags; Chinese UI shows catalog keys.
+ * Mirrors generate.js createCharacters naming.
+ */
+function resolveCharacterChipName(list, index, { isOc = false } = {}) {
+    if (!list || typeof list.getKey !== 'function') {
+        return '';
+    }
+    const keys = list.getKey() || [];
+    const key = keys[index];
+    if (isInactiveCharacterName(key)) {
+        return '';
+    }
+    const useEnglish = typeof list.isValueOnly === 'function'
+        ? list.isValueOnly()
+        : globalThis.globalSettings?.language === 'en-US';
+    if (!useEnglish) {
+        return String(key).trim();
+    }
+
+    let value;
+    if (typeof list.getValue === 'function') {
+        const values = list.getValue();
+        value = Array.isArray(values) ? values[index] : values;
+        if (value != null && typeof value === 'object') {
+            value = Array.isArray(value) ? value[0] : value;
+        }
+    }
+    if (isCharacterRandomLabel(key) || isCharacterRandomLabel(value)) {
+        return String(value || key).trim();
+    }
+    const files = globalThis.cachedFiles || {};
+    const map = isOc ? files.ocList : files.characterList;
+    const fromMap = map?.[key];
+    return String(value || fromMap || key).trim();
+}
+
 /** Read-only character chips appended after view tags (slot order). */
 function collectCharacterChipInfos() {
     const L = lang();
     const regional = Boolean(globalThis.globalSettings?.regional_condition);
     const infos = [];
 
-    const pushSlot = (list, index, role, roleClass) => {
+    const pushSlot = (list, index, role, roleClass, { isOc = false } = {}) => {
         if (!list || typeof list.getKey !== 'function') {
             return;
         }
-        const keys = list.getKey() || [];
-        const name = keys[index];
-        if (isInactiveCharacterName(name)) {
+        const name = resolveCharacterChipName(list, index, { isOc });
+        if (!name || isInactiveCharacterName(name)) {
             return;
         }
         const weight = typeof list.getTextValue === 'function' ? list.getTextValue(index) : 1;
         infos.push({
-            name: String(name).trim(),
+            name,
             weight,
             role,
             roleClass,
-            title: role ? `${role}: ${String(name).trim()}` : String(name).trim(),
+            title: role ? `${role}: ${name}` : name,
         });
     };
 
@@ -134,14 +191,14 @@ function collectCharacterChipInfos() {
         const ocRightIndex = swapped ? 2 : 3;
         pushSlot(list, leftIndex, L.regional_character_left || 'Left', 'is-character-left');
         pushSlot(list, rightIndex, L.regional_character_right || 'Right', 'is-character-right');
-        pushSlot(list, ocLeftIndex, L.regional_origina_character_left || 'OC Left', 'is-character-left is-character-oc');
-        pushSlot(list, ocRightIndex, L.regional_origina_character_right || 'OC Right', 'is-character-right is-character-oc');
+        pushSlot(list, ocLeftIndex, L.regional_origina_character_left || 'OC Left', 'is-character-left is-character-oc', { isOc: true });
+        pushSlot(list, ocRightIndex, L.regional_origina_character_right || 'OC Right', 'is-character-right is-character-oc', { isOc: true });
     } else {
         const list = globalThis.characterList;
         pushSlot(list, 0, L.character1 || 'Character 1', 'is-character-1');
         pushSlot(list, 1, L.character2 || 'Character 2', 'is-character-2');
         pushSlot(list, 2, L.character3 || 'Character 3', 'is-character-3');
-        pushSlot(list, 3, L.original_character || 'Original', 'is-character-oc');
+        pushSlot(list, 3, L.original_character || 'Original', 'is-character-oc', { isOc: true });
     }
 
     return infos;
@@ -162,11 +219,24 @@ function parseSuggestionPrompt(html) {
     const raw = boldStart !== -1 && boldEnd !== -1
         ? source.slice(boldStart + 3, boldEnd)
         : source.split(':')[0].trim();
-    return String(raw || '')
-        .replaceAll('_', ' ')
+    // Stored / displayed tags use spaces; underscores are search-only.
+    return toStoredTag(String(raw || '')
         .replaceAll(String.raw`\(`, '(')
-        .replaceAll(String.raw`\)`, ')')
-        .trim();
+        .replaceAll(String.raw`\)`, ')'));
+}
+
+/** tagGet / autocomplete query form: spaces → underscores. */
+function toSearchToken(text) {
+    return String(text || '').trim().replaceAll(' ', '_');
+}
+
+/** Persist / display form: underscores → spaces. */
+function toStoredTag(text) {
+    return String(text || '').trim().replaceAll('_', ' ');
+}
+
+function tagKey(text) {
+    return toSearchToken(text).toLowerCase();
 }
 
 function suggestionPlainText(html) {
@@ -175,76 +245,12 @@ function suggestionPlainText(html) {
     return template.content.textContent || '';
 }
 
-function isWeightDraftValid(value) {
-    if (value === '' || value === '.' || value === '-' || value === '-.') {
-        return true;
-    }
-    let index = 0;
-    if (value[0] === '-') {
-        index = 1;
-    }
-    let seenDot = false;
-    let decimals = 0;
-    for (; index < value.length; index += 1) {
-        const char = value[index];
-        if (char === '.') {
-            if (seenDot) {
-                return false;
-            }
-            seenDot = true;
-            continue;
-        }
-        if (char < '0' || char > '9') {
-            return false;
-        }
-        if (seenDot) {
-            decimals += 1;
-            if (decimals > 2) {
-                return false;
-            }
-        }
-    }
-    return true;
-}
-
-function clampWeightDraft(value) {
-    let index = 0;
-    let out = '';
-    if (value[0] === '-') {
-        out = '-';
-        index = 1;
-    }
-    let seenDot = false;
-    let decimals = 0;
-    for (; index < value.length; index += 1) {
-        const char = value[index];
-        if (char === '.') {
-            if (seenDot) {
-                break;
-            }
-            seenDot = true;
-            out += char;
-            continue;
-        }
-        if (char < '0' || char > '9') {
-            break;
-        }
-        if (seenDot) {
-            if (decimals >= 2) {
-                break;
-            }
-            decimals += 1;
-        }
-        out += char;
-    }
-    return out;
-}
-
 function ignorePromise(promise) {
     void promise.catch(() => {});
 }
 
 async function lookupAlias(text) {
+    // Kept for picker alias rows — returns raw catalog alias string.
     const raw = String(text || '').trim();
     if (!raw || raw.includes(',')) {
         return '';
@@ -270,7 +276,8 @@ async function lookupAlias(text) {
 }
 
 async function fetchTagSuggestions(text) {
-    const query = String(text || '').trim();
+    // tagGet expects underscore-separated tokens (same as prompt autocomplete).
+    const query = toSearchToken(text);
     if (!query) {
         return [];
     }
@@ -389,6 +396,8 @@ export function setupViewTagBar(containerClass) {
 
     container.innerHTML = '';
     container.classList.add('prompt-view-tags-host');
+    // Hit frame for empty-area layout drag: padding (not margin) + no-empty-drag.
+    container.dataset.layoutNoEmptyDrag = 'true';
 
     const bar = document.createElement('div');
     bar.className = 'prompt-view-tags-bar';
@@ -411,16 +420,8 @@ export function setupViewTagBar(containerClass) {
     let activeEditor = null;
     let activeManual = null;
     let editorTargetKey = null;
-
-    function itemKey(item) {
-        if (!item) {
-            return '';
-        }
-        if (item.random) {
-            return `random:${item.category}`;
-        }
-        return `${item.category}:${String(item.text || '').toLowerCase()}`;
-    }
+    /** When set, picker replaces this selection index instead of toggle-adding. */
+    let replaceIndex = null;
 
     function mergedCatalog() {
         return mergeViewTagsCatalog(
@@ -460,15 +461,34 @@ export function setupViewTagBar(containerClass) {
             closeWeightEditor();
         }
         renderChips();
+        // Chips may wrap after add/remove — keep picker under the bar.
+        if (activePicker) {
+            requestAnimationFrame(() => repositionActivePicker());
+        }
         document.dispatchEvent(new CustomEvent('view-tag-items-changed', { detail: { items } }));
+    }
+
+    function repositionActivePicker() {
+        if (!activePicker?.isConnected) {
+            return;
+        }
+        const width = Math.max(bar.getBoundingClientRect().width, container.getBoundingClientRect().width);
+        positionFloating(activePicker, bar.getBoundingClientRect(), {
+            width,
+            maxHeight: 360,
+        });
     }
 
     function dismissOverlays() {
         closeFloating(activePicker);
         closeWeightEditor();
+        if (typeof activeManual?._cleanupSuggest === 'function') {
+            activeManual._cleanupSuggest();
+        }
         closeFloating(activeManual);
         activePicker = null;
         activeManual = null;
+        replaceIndex = null;
     }
 
     function appendCharacterChips() {
@@ -502,13 +522,18 @@ export function setupViewTagBar(containerClass) {
         for (const [index, item] of items.entries()) {
             const chip = document.createElement('button');
             chip.type = 'button';
-            chip.className = `prompt-view-tag-chip cat-${categoryClass(item.category)}${item.random ? ' is-random' : ''}`;
+            const disabledClass = item.enabled === false ? ' is-disabled' : '';
+            chip.className = `prompt-view-tag-chip cat-${categoryClass(item.category)}${item.random ? ' is-random' : ''}${disabledClass}`;
             chip.draggable = true;
             chip.dataset.index = String(index);
             chip.dataset.category = item.category;
-            chip.title = item.random
-                ? `${categoryLabel(item.category)} / random`
-                : '';
+            if (item.enabled === false) {
+                chip.title = lang().view_tag_disabled_tip || 'Disabled — not inserted into prompt';
+            } else if (item.random) {
+                chip.title = `${categoryLabel(item.category)} / random`;
+            } else {
+                chip.title = '';
+            }
             applyCategoryTone(chip, item.category, 'chip');
 
             const label = document.createElement('span');
@@ -564,13 +589,13 @@ export function setupViewTagBar(containerClass) {
             });
 
             chips.appendChild(chip);
-            if (!item.random) {
-                ignorePromise(lookupAlias(item.text).then((alias) => {
-                    if (!chip.isConnected) {
+            if (!item.random && item.enabled !== false) {
+                ignorePromise(lookupTagHoverTip(item.text).then((tip) => {
+                    if (!chip.isConnected || chip.classList.contains('is-disabled')) {
                         return;
                     }
-                    // Hover shows translation only when available.
-                    chip.title = alias || '';
+                    // zh → translation; en → alias or original for alias.
+                    chip.title = tip || '';
                 }));
             }
         }
@@ -611,95 +636,193 @@ export function setupViewTagBar(containerClass) {
 
         const heading = document.createElement('div');
         heading.className = 'prompt-view-tags-editor-heading';
-        heading.textContent = lang().view_tag_weight_title || 'Edit weight';
+        heading.textContent = lang().view_tag_weight_title || 'Edit tag';
+
+        const categoryName = categoryLabel(item.category);
+        let categoryField = null;
+        if (categoryName) {
+            categoryField = document.createElement('div');
+            categoryField.className = 'prompt-view-tags-editor-field is-full';
+            const categoryLabelEl = document.createElement('span');
+            categoryLabelEl.textContent = lang().tag_edit_category || 'Category';
+            const categoryValue = document.createElement('div');
+            categoryValue.className = 'prompt-view-tags-editor-category-value';
+            categoryValue.textContent = categoryName;
+            applyCategoryTone(categoryValue, item.category, 'chip');
+            categoryField.append(categoryLabelEl, categoryValue);
+        }
 
         const current = document.createElement('div');
         current.className = 'prompt-view-tags-editor-current';
         current.textContent = item.random
-            ? `${lang().view_tag_random || 'Random'} · ${categoryLabel(item.category)}`
+            ? (lang().view_tag_random || 'Random')
             : item.text;
 
-        const weightLabel = document.createElement('label');
-        weightLabel.className = 'prompt-view-tags-editor-field is-full';
-        const weightCaption = document.createElement('span');
-        weightCaption.textContent = lang().view_tag_weight || 'Weight';
-        const weightInput = document.createElement('input');
-        weightInput.type = 'number';
-        weightInput.className = 'prompt-view-tags-editor-weight';
-        // min must be a multiple of step so 1 ± 0.05 lands on 1.05 / 0.95 (not 1.01 / 0.96).
-        weightInput.min = '0';
-        weightInput.max = '3';
-        weightInput.step = '0.05';
-        weightInput.value = String(normalizeViewTagWeight(item.weight ?? 1));
-        weightLabel.append(weightCaption, weightInput);
+        const enableHost = document.createElement('div');
+        enableHost.className = 'view-tag-edit-enable prompt-view-tags-editor-field is-full';
+
+        const weightHost = document.createElement('div');
+        weightHost.className = 'view-tag-edit-weight prompt-view-tags-editor-field is-full';
 
         const actions = document.createElement('div');
         actions.className = 'prompt-view-tags-editor-actions';
-        const saveBtn = document.createElement('button');
-        saveBtn.type = 'button';
-        saveBtn.className = 'is-primary';
-        saveBtn.textContent = lang().view_tag_weight_apply || 'Set weight';
-        actions.appendChild(saveBtn);
+        const changeBtn = document.createElement('button');
+        changeBtn.type = 'button';
+        changeBtn.className = 'is-secondary';
+        changeBtn.textContent = lang().view_tag_change || 'Change tag';
+        actions.appendChild(changeBtn);
 
-        editor.append(heading, current, weightLabel, actions);
+        editor.append(heading);
+        if (categoryField) {
+            editor.append(categoryField);
+        }
+        editor.append(current, enableHost, weightHost, actions);
         document.body.appendChild(editor);
+
+        const findIndexByKey = () => items.findIndex((entry) => itemKey(entry) === targetKey);
+
+        const commitItemPatch = (patch, { refreshChips = false } = {}) => {
+            const at = findIndexByKey();
+            if (at < 0) {
+                closeWeightEditor();
+                return -1;
+            }
+            const next = items.map((entry, i) => (
+                i === at
+                    ? { ...entry, ...patch }
+                    : entry
+            ));
+            items = normalizeViewTagItems(next);
+            if (globalThis.globalSettings) {
+                globalThis.globalSettings.view_tag_items = items.map((entry) => ({ ...entry }));
+            }
+            const live = items[at];
+            const chip = chips.querySelector(`.prompt-view-tag-chip[data-index="${at}"]`);
+            if (chip && live) {
+                chip.classList.toggle('is-disabled', live.enabled === false);
+                const label = chip.querySelector('.prompt-view-tag-chip-label');
+                if (label) {
+                    label.textContent = chipLabel(live);
+                }
+                if (live.enabled === false) {
+                    chip.title = lang().view_tag_disabled_tip || 'Disabled — not inserted into prompt';
+                }
+            }
+            if (refreshChips) {
+                renderChips();
+            }
+            document.dispatchEvent(new CustomEvent('view-tag-items-changed', { detail: { items } }));
+            return at;
+        };
+
+        const enableCtrl = setupCheckbox(
+            'view-tag-edit-enable',
+            lang().view_tag_enabled || 'Enable',
+            item.enabled !== false,
+            true,
+            (checked) => {
+                commitItemPatch({ enabled: checked });
+            }
+        );
+
+        const weightCtrl = setupSlider(
+            'view-tag-edit-weight',
+            lang().view_tag_weight || 'Weight',
+            {
+                min: 0,
+                max: 3,
+                step: 0.05,
+                defaultValue: normalizeViewTagWeight(item.weight ?? 1),
+                inline: true,
+            },
+            (value) => {
+                commitItemPatch({ weight: normalizeViewTagWeight(value) });
+            }
+        );
+
         positionFloating(editor, anchor.getBoundingClientRect(), {
-            width: Math.min(280, Math.max(220, container.getBoundingClientRect().width)),
-            maxHeight: 220,
+            width: Math.min(320, Math.max(260, container.getBoundingClientRect().width)),
+            maxHeight: 320,
         });
 
         if (!item.random) {
-            ignorePromise(lookupAlias(item.text).then((alias) => {
-                if (alias && current.isConnected) {
-                    current.title = alias;
+            ignorePromise(lookupTagHoverTip(item.text).then((tip) => {
+                if (tip && current.isConnected) {
+                    current.title = tip;
                 }
             }));
         }
 
-        const applyWeight = () => {
-            if (!items.some((entry) => itemKey(entry) === targetKey)) {
-                closeWeightEditor();
+        changeBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            const at = findIndexByKey();
+            if (at < 0) {
+                dismissOverlays();
                 return;
             }
-            const weight = normalizeViewTagWeight(weightInput.value);
-            weightInput.value = String(weight);
-            const next = items.map((entry) => (
-                itemKey(entry) === targetKey
-                    ? { ...entry, weight }
-                    : entry
-            ));
-            persistSelection(next);
-            dismissOverlays();
-        };
-
-        weightInput.addEventListener('input', () => {
-            const value = weightInput.value;
-            if (isWeightDraftValid(value)) {
-                return;
-            }
-            weightInput.value = clampWeightDraft(value);
-        });
-        weightInput.addEventListener('blur', () => {
-            weightInput.value = String(normalizeViewTagWeight(weightInput.value));
-        });
-        saveBtn.addEventListener('click', applyWeight);
-        weightInput.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                applyWeight();
-            }
+            // Flush current controls before opening replace picker.
+            commitItemPatch({
+                weight: normalizeViewTagWeight(weightCtrl?.getFloat?.() ?? item.weight),
+                enabled: enableCtrl?.getValue?.() !== false,
+            });
+            closeWeightEditor();
+            openPicker({ replaceIndex: at });
         });
 
         const onDoc = (event) => {
-            if (editor.contains(event.target) || anchor.contains(event.target)) {
+            if (editor.contains(event.target)) {
+                return;
+            }
+            // Chips re-render on enable/weight change; resolve the live chip by index.
+            const at = findIndexByKey();
+            const liveChip = at >= 0
+                ? chips.querySelector(`.prompt-view-tag-chip[data-index="${at}"]`)
+                : null;
+            if (liveChip?.contains(event.target) || anchor.contains(event.target)) {
                 return;
             }
             dismissOverlays();
         };
         document.addEventListener('pointerdown', onDoc, true);
         editor._onDoc = onDoc;
-        weightInput.focus();
-        weightInput.select();
+    }
+
+    function applyPickerChoice(payload) {
+        const normalized = {
+            text: payload.random ? 'random' : payload.text,
+            weight: 1,
+            category: payload.category,
+            random: Boolean(payload.random),
+            enabled: true,
+        };
+        if (replaceIndex != null && replaceIndex >= 0 && replaceIndex < items.length) {
+            const at = replaceIndex;
+            const prev = items[at];
+            const without = items.filter((_, i) => i !== at);
+            const merged = addViewTagItem(without, {
+                ...normalized,
+                weight: prev.weight ?? 1,
+                enabled: prev.enabled !== false,
+            });
+            const created = merged.at(-1);
+            const rest = merged.slice(0, -1);
+            rest.splice(Math.min(at, rest.length), 0, created);
+            replaceIndex = null;
+            persistSelection(rest);
+            dismissOverlays();
+            return;
+        }
+        if (payload.toggleOff) {
+            persistSelection(items.filter((item) => !(
+                payload.random
+                    ? (item.random && item.category === payload.category)
+                    : (!item.random
+                        && item.category === payload.category
+                        && item.text.toLowerCase() === String(payload.text).toLowerCase())
+            )));
+            return;
+        }
+        persistSelection(addViewTagItem(items, normalized));
     }
 
     async function removeFromUserCatalog(category, tag) {
@@ -747,10 +870,18 @@ export function setupViewTagBar(containerClass) {
         return true;
     }
 
-    function openPicker() {
+    function openPicker(options = {}) {
+        const keepReplace = Number.isInteger(options.replaceIndex) ? options.replaceIndex : null;
         dismissOverlays();
+        replaceIndex = keepReplace;
+        if (replaceIndex != null && (replaceIndex < 0 || replaceIndex >= items.length)) {
+            replaceIndex = null;
+        }
         const picker = document.createElement('div');
         picker.className = 'prompt-view-tags-picker';
+        if (replaceIndex != null) {
+            picker.classList.add('is-replace');
+        }
         activePicker = picker;
 
         const search = document.createElement('input');
@@ -848,15 +979,14 @@ export function setupViewTagBar(containerClass) {
                 randomBtn.classList.add('is-selected');
             }
             randomBtn.addEventListener('click', () => {
+                if (replaceIndex != null) {
+                    applyPickerChoice({ category, random: true });
+                    return;
+                }
                 if (randomSelected) {
-                    persistSelection(items.filter((item) => !(item.random && item.category === category)));
+                    applyPickerChoice({ category, random: true, toggleOff: true });
                 } else {
-                    persistSelection(addViewTagItem(items, {
-                        text: 'random',
-                        weight: 1,
-                        category,
-                        random: true,
-                    }));
+                    applyPickerChoice({ category, random: true });
                 }
                 renderList();
             });
@@ -905,18 +1035,14 @@ export function setupViewTagBar(containerClass) {
                 selectBtn.classList.add('is-selected');
             }
             selectBtn.addEventListener('click', () => {
+                if (replaceIndex != null) {
+                    applyPickerChoice({ text: tag, category, random: false });
+                    return;
+                }
                 if (selected) {
-                    persistSelection(items.filter((item) => !(
-                        !item.random
-                        && item.category === category
-                        && item.text.toLowerCase() === tag.toLowerCase()
-                    )));
+                    applyPickerChoice({ text: tag, category, random: false, toggleOff: true });
                 } else {
-                    persistSelection(addViewTagItem(items, {
-                        text: tag,
-                        weight: 1,
-                        category,
-                    }));
+                    applyPickerChoice({ text: tag, category, random: false });
                 }
                 renderList();
             });
@@ -986,6 +1112,7 @@ export function setupViewTagBar(containerClass) {
                 empty.textContent = lang().view_tag_no_match || 'No matching tags';
                 list.appendChild(empty);
             }
+            requestAnimationFrame(() => repositionActivePicker());
         }
 
         search.addEventListener('input', () => renderList());
@@ -998,19 +1125,8 @@ export function setupViewTagBar(containerClass) {
         document.body.appendChild(picker);
         rebuildTabs();
         renderList();
-        positionFloating(picker, bar.getBoundingClientRect(), {
-            width: Math.max(bar.getBoundingClientRect().width, container.getBoundingClientRect().width),
-            maxHeight: 360,
-        });
-        requestAnimationFrame(() => {
-            if (activePicker !== picker) {
-                return;
-            }
-            positionFloating(picker, bar.getBoundingClientRect(), {
-                width: Math.max(bar.getBoundingClientRect().width, container.getBoundingClientRect().width),
-                maxHeight: 360,
-            });
-        });
+        repositionActivePicker();
+        requestAnimationFrame(() => repositionActivePicker());
         search.focus();
 
         const onDoc = (event) => {
@@ -1027,13 +1143,13 @@ export function setupViewTagBar(containerClass) {
     }
 
     function findExistingCatalogTag(text) {
-        const needle = String(text || '').trim().toLowerCase();
+        const needle = tagKey(text);
         if (!needle) {
             return null;
         }
         const catalog = mergedCatalog();
         for (const category of catalogCategoryKeys(catalog)) {
-            const hit = (catalog[category] || []).find((entry) => entry.toLowerCase() === needle);
+            const hit = (catalog[category] || []).find((entry) => tagKey(entry) === needle);
             if (hit) {
                 return { category, tag: hit };
             }
@@ -1045,6 +1161,9 @@ export function setupViewTagBar(containerClass) {
         // Avoid stacking on the picker list.
         closeFloating(activePicker);
         activePicker = null;
+        if (typeof activeManual?._cleanupSuggest === 'function') {
+            activeManual._cleanupSuggest();
+        }
         closeFloating(activeManual);
         activeManual = null;
 
@@ -1062,10 +1181,12 @@ export function setupViewTagBar(containerClass) {
         input.type = 'text';
         input.className = 'prompt-view-tags-manual-input';
         input.placeholder = lang().view_tag_manual_placeholder || 'Type a tag…';
+        inputWrap.appendChild(input);
+        // Host on body so the list is not clipped by the manual panel scrollbar.
         const suggestBox = document.createElement('div');
         suggestBox.className = 'prompt-view-tags-suggest';
         suggestBox.hidden = true;
-        inputWrap.append(input, suggestBox);
+        document.body.appendChild(suggestBox);
 
         const categoryWrap = document.createElement('div');
         categoryWrap.className = 'prompt-view-tags-editor-field is-full';
@@ -1126,10 +1247,28 @@ export function setupViewTagBar(containerClass) {
         });
         panel.style.zIndex = '10003';
 
+        const hideSuggestions = () => {
+            suggestBox.hidden = true;
+            suggestBox.replaceChildren();
+        };
+
+        const positionSuggestBox = () => {
+            if (suggestBox.hidden) {
+                return;
+            }
+            const rect = input.getBoundingClientRect();
+            const width = Math.max(rect.width, 220);
+            positionFloating(suggestBox, rect, {
+                width,
+                maxHeight: Math.min(240, Math.floor(globalThis.innerHeight * 0.4)),
+            });
+            suggestBox.style.zIndex = '10004';
+        };
+
         const renderSuggestions = (suggestions) => {
             suggestBox.replaceChildren();
             if (!suggestions.length) {
-                suggestBox.hidden = true;
+                hideSuggestions();
                 return;
             }
             for (const item of suggestions) {
@@ -1140,31 +1279,53 @@ export function setupViewTagBar(containerClass) {
                 row.title = item.plain;
                 row.addEventListener('click', (event) => {
                     event.preventDefault();
-                    input.value = item.prompt;
-                    suggestBox.hidden = true;
+                    input.value = toStoredTag(item.prompt);
+                    hideSuggestions();
                     input.focus();
                 });
                 suggestBox.appendChild(row);
             }
             suggestBox.hidden = false;
+            positionSuggestBox();
+            requestAnimationFrame(() => positionSuggestBox());
         };
 
         const onSuggest = debounce(async () => {
+            // Search uses underscores; the input itself keeps spaces.
             const suggestions = await fetchTagSuggestions(input.value);
             if (activeManual !== panel) {
                 return;
             }
             renderSuggestions(suggestions);
         }, 80);
+
         input.addEventListener('input', onSuggest);
 
-        cancelBtn.addEventListener('click', () => {
+        const onSuggestReposition = () => positionSuggestBox();
+        globalThis.addEventListener('resize', onSuggestReposition);
+        globalThis.addEventListener('scroll', onSuggestReposition, true);
+
+        const cleanupSuggest = () => {
+            hideSuggestions();
+            suggestBox.remove();
+            globalThis.removeEventListener('resize', onSuggestReposition);
+            globalThis.removeEventListener('scroll', onSuggestReposition, true);
+            panel._cleanupSuggest = null;
+        };
+        panel._cleanupSuggest = cleanupSuggest;
+
+        const closeManual = () => {
+            cleanupSuggest();
             closeFloating(activeManual);
             activeManual = null;
+        };
+
+        cancelBtn.addEventListener('click', () => {
+            closeManual();
         });
 
         saveBtn.addEventListener('click', async () => {
-            const text = (input.value || '').trim();
+            const text = toStoredTag(input.value);
             if (!text) {
                 input.focus();
                 return;
@@ -1201,11 +1362,11 @@ export function setupViewTagBar(containerClass) {
                 ? { [category]: normalizeHexColor(colorInput.value, '#e07a5f') }
                 : {};
             await persistUserCatalog(catalog, colorOverrides);
-            persistSelection(addViewTagItem(items, {
-                text,
-                weight: 1,
-                category,
-            }));
+            applyPickerChoice({ text, category, random: false });
+            // replace mode already dismisses inside applyPickerChoice
+            if (!activePicker && !activeManual) {
+                return;
+            }
             dismissOverlays();
         });
 
@@ -1213,11 +1374,14 @@ export function setupViewTagBar(containerClass) {
             if (isDialogOpen()) {
                 return;
             }
-            if (panel.contains(event.target) || addButton.contains(event.target)) {
+            if (
+                panel.contains(event.target)
+                || suggestBox.contains(event.target)
+                || addButton.contains(event.target)
+            ) {
                 return;
             }
-            closeFloating(activeManual);
-            activeManual = null;
+            closeManual();
         };
         document.addEventListener('pointerdown', onDoc, true);
         panel._onDoc = onDoc;

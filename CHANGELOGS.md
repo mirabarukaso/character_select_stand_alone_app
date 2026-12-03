@@ -1,3 +1,11 @@
+2026.12.03 v2.13.1      
+Add, Chip Prompt: pin tags from `Common` / `Positive` as colored chips (top/bottom dock, drag reorder, edit weight/text, `Shift+Enter` or `right-click` extract; generate joins chips + textarea)      
+Add, View Tag edit panel: change tag, enable toggle, weight slider; fix empty-area layout drag / alignment      
+Add, Shared Prompt Tag color settings        
+Add, Alias to Tag auto convert trigger       
+Bugs fix       
+
+
 2026.12.02 v2.13.0      
 Replace the four View dropdowns with a multi-select View Tag Bar (chips, search/category picker, per-tag weight, drag reorder)      
 Add custom categories / catalog tags / colors in settings (`view_tags_user`); Random for every category; list aliases + chip hover translation #109       

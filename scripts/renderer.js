@@ -1,14 +1,21 @@
 import { updateLanguage, updateSettings, applyWsServiceSettings, applyWsServiceLock, applySaacReadonlyUi, syncSkipDoubleLayerInput } from './renderer/language.js';
 import { setupGallery, GRID_SIZE_MIN, GRID_SIZE_MAX, GRID_SIZE_STEP, GRID_SIZE_DEFAULT } from './renderer/customGallery.js';
 import { setupThumbOverlay, setupThumb } from './renderer/customThumbGallery.js';
-import { setupSuggestionSystem } from './renderer/tagAutoComplete.js';
+import { setupSuggestionSystem } from './renderer/prompt/tagAutoComplete.js';
+import { setupPromptTagStylesSettings } from './renderer/prompt/promptTagMode.js';
+import {
+    DEFAULT_PROMPT_TEXT_COLORS_DARK,
+    DEFAULT_PROMPT_TEXT_COLORS_LIGHT,
+} from './renderer/prompt/promptTagStylesShared.js';
+import { setupPromptPinnedTagBars } from './renderer/components/myPromptPinnedTagBar.js';
+import { normalizePromptPinnedTags } from './renderer/prompt/promptPinnedTags.js';
 import { setupButtonOverlay, customCommonOverlay } from './renderer/customOverlay.js';
 import { myCharacterList, myRegionalCharacterList, myLanguageList, mySimpleList } from './renderer/components/myDropdown.js';
 import { setupViewTagBar } from './renderer/components/myViewTagBar.js';
 import { callback_mySettingList, callback_api_model_select, callback_api_model_type, callback_api_interface, callback_forge_fp16_switch, notifySageFp16Cast, 
     callback_generate_start, callback_generate_skip, callback_generate_skip_current, callback_generate_cancel,
     callback_regional_condition, callback_controlnet, callback_adetailer, callback_queue_autostart,
-    callback_thumb_select, callback_ptompt_textbox_autoresize, callback_ptompt_textbox_fontsize
+    callback_thumb_select, callback_ptompt_textbox_autoresize, callback_ptompt_textbox_alias_convert, callback_ptompt_textbox_fontsize
  } from './renderer/callbacks.js';
 import { setupSlider } from './renderer/components/mySlider.js';
 import { setupCheckbox } from './renderer/components/myCheckbox.js';
@@ -16,7 +23,7 @@ import { setupButtons, setupSplitButton, createSplitMenuApi, toggleButtons, show
 import { setupCollapsed, setupSaveSettingsToggle, setupDeleteSettingsToggle, setupModelReloadToggle, 
     setupFuctionKeys, setupSwapToggle, reloadFiles, doSwap, createFavoriteHotkeyControls } from './renderer/components/myCollapsed.js';
 import { setupTextbox, setupInfoBox } from './renderer/components/myTextbox.js';
-import { setupFullPromptPreview } from './renderer/fullPromptPreview.js';
+import { setupFullPromptPreview } from './renderer/prompt/fullPromptPreview.js';
 import { setupAspectRatioLock } from './renderer/aspectRatioLock.js';
 import { from_main_updateGallery, from_main_updatePreview, from_main_customOverlayProgress } from './renderer/generate_backend.js';
 import { setupLoRA } from './renderer/slots/myLoRASlot.js';
@@ -517,48 +524,55 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
     }
 
     globalThis.generate.aspectLock?.restoreFromSettings?.(SETTINGS);
+    setupPromptTagStylesSettings();
 }
 
 export async function createPrompt(SETTINGS, FILES, LANG) {
     console.log('Creating globalThis.prompt');
+    const textColors = SETTINGS.css_style === 'light'
+        ? DEFAULT_PROMPT_TEXT_COLORS_LIGHT
+        : DEFAULT_PROMPT_TEXT_COLORS_DARK;
     globalThis.prompt = {
         common: setupTextbox('prompt-common', LANG.custom_prompt, {
             value: SETTINGS.custom_prompt,
-            defaultTextColor: 'darkorange',
+            defaultTextColor: textColors.common,
             minLines: 3,
             maxLines: 50,
             shrinkToContent: true
             }, false, (value) => { globalThis.globalSettings.custom_prompt = value; }),
         positive: setupTextbox('prompt-positive', LANG.api_prompt, {
             value: SETTINGS.api_prompt,
-            defaultTextColor: 'LawnGreen',
+            defaultTextColor: textColors.positive,
             minLines: 3,
             maxLines: 50,
             shrinkToContent: true
             }, false, (value) => { globalThis.globalSettings.api_prompt = value; }),
         positive_right: setupTextbox('prompt-positive-right', LANG.api_prompt, {    //Regional Condition
             value: SETTINGS.api_prompt_right,
-            defaultTextColor: 'LawnGreen',
+            defaultTextColor: textColors.positive_right,
             minLines: 3,
             maxLines: 50,
             shrinkToContent: true
             }, false, (value) => { globalThis.globalSettings.api_prompt_right = value; }),
         negative: setupTextbox('prompt-negative', LANG.api_neg_prompt, {
             value: SETTINGS.api_neg_prompt,
-            defaultTextColor: 'Crimson',
+            defaultTextColor: textColors.negative,
             minLines: 2,
             maxLines: 10,
             shrinkToContent: true
             }, false, (value) => { globalThis.globalSettings.api_neg_prompt = value; }),
         exclude: setupTextbox('prompt-exclude', LANG.prompt_ban, {
             value: SETTINGS.prompt_ban,
-            defaultTextColor: 'khaki',
+            defaultTextColor: textColors.exclude,
             minLines: 1,
             maxLines: 10,
             shrinkToContent: true
             }, false, (value) => { globalThis.globalSettings.prompt_ban = value; }),
         autoResize: setupCheckbox('prompt-textbox-autoresize', LANG.ptompt_textbox_autoresize,
             true, true, callback_ptompt_textbox_autoresize
+        ),
+        aliasConvert: setupCheckbox('prompt-textbox-alias-convert', LANG.ptompt_textbox_alias_convert,
+            false, true, callback_ptompt_textbox_alias_convert
         ),
         fullPreview: setupFullPromptPreview('prompt-textbox-full-preview', LANG.ptompt_textbox_full_preview),
         fontSize: setupSlider('prompt-textbox-fontsize', LANG.ptompt_textbox_fontsize,
@@ -567,6 +581,15 @@ export async function createPrompt(SETTINGS, FILES, LANG) {
     }
     globalThis.viewTagBar = setupViewTagBar('prompt-view-tags');
     globalThis.viewTagBar?.syncFromSettings?.();
+    globalThis.globalSettings.prompt_pinned_tags = normalizePromptPinnedTags(
+        SETTINGS.prompt_pinned_tags || globalThis.globalSettings.prompt_pinned_tags
+    );
+    globalThis.promptPinnedBars = setupPromptPinnedTagBars({
+        common: document.querySelector('.prompt-common'),
+        positive: document.querySelector('.prompt-positive'),
+        positive_right: document.querySelector('.prompt-positive-right'),
+    });
+    globalThis.promptPinnedBars?.syncFromSettings?.();
     console.log('Creating setupSuggestionSystem');
     setupSuggestionSystem();
 }

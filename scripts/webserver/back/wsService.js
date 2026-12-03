@@ -16,12 +16,12 @@ import { Mutex } from 'async-mutex';
 import { getGlobalSettings, getSettingFiles, updateSettingFiles, loadSettings, saveSettings, deleteSettings,
     updateMiraITUSettingFiles, loadMiraITUSettings, saveMiraITUSettings
  } from '../../main/globalSettings.js';
-import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb, getViewTagsUser, saveViewTagsUser } from '../../main/cachedFiles.js';
+import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb, getViewTagsUser, saveViewTagsUser, getPromptTagStyles, savePromptTagStyles } from '../../main/cachedFiles.js';
 import { getModelList, getModelListAll, getVAEList, getDiffusionModelList, getTextEncoderList,
     getLoRAList, getImageTaggerModels, updateModelAndLoRAList, getControlNetList,
     getUpscalerList, getADetailerList, getONNXList } from '../../main/modelList.js';
 import { updateWildcards, loadWildcard } from '../../main/wildCards.js';
-import { tagReload, tagGet, tagLookup } from '../../main/tagAutoComplete_backend.js';
+import { tagReload, tagGet, tagLookup } from '../../main/prompt/tagAutoComplete_backend.js';
 import { runComfyUI, runComfyUI_Regional, runComfyUI_ControlNet, runComfyUI_MiraITU, 
     openWsComfyUI, closeWsComfyUI, cancelComfyUI, python_runComfyUI } from '../../main/generate_backend_comfyui.js';
 import { runWebUI, runWebUI_Regional, cancelWebUI, startPollingWebUI, stopPollingWebUI, runWebUI_ControlNet, python_runWebUI,
@@ -661,6 +661,8 @@ const methodHandlers = {
   'getCachedFiles': ()=> getCachedFilesWithoutThumb(),
   'getViewTagsUser': ()=> getViewTagsUser(),
   'saveViewTagsUser': (params)=> saveViewTagsUser(params?.[0]),
+  'getPromptTagStyles': ()=> getPromptTagStyles(),
+  'savePromptTagStyles': (params)=> savePromptTagStyles(params?.[0]),
 
   // fileHandlers
   'readFile': (params)=> loadFile(...params),

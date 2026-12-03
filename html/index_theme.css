@@ -1287,7 +1287,8 @@ body.right-to-left #cg-info-button {
 #prompt-textbox-settings {
     align-items: center;
     display: grid;
-    grid-template-columns: 2fr 1.5fr 1.5fr;
+    grid-template-columns: 1.2fr 1.4fr 1.5fr 1.5fr;
+    gap: 4px 8px;
     margin-left: 10px;
     margin-right: 10px;
     margin-top: 3px;
@@ -1296,39 +1297,57 @@ body.right-to-left #cg-info-button {
 }
 
 .prompt-view-tags-host {
+    /* Align with prompt textareas: margin-left/right 2px; 6px gap under common. */
     position: relative;
-    margin: 6px 8px;
-    min-height: 28px;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    margin-top: 6px;
+    margin-left: 2px;
+    margin-right: 2px;
+    margin-bottom: 0;
+    padding: 1px 0;
+    min-height: 0;
+}
+
+/* Space between View Tags and the positive block (incl. its top pinned chips). */
+.prompt-positive {
+    margin-top: 6px;
 }
 
 .prompt-view-tags-bar {
     display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    min-height: 28px;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    min-height: 22px;
+    padding-left: 2px;
+    box-sizing: border-box;
 }
 
 .prompt-view-tags-chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
+    gap: 3px;
     flex: 1;
     min-width: 0;
-    min-height: 28px;
+    min-height: 22px;
     align-items: center;
 }
 
 .prompt-view-tags-add {
     flex: 0 0 auto;
-    width: 28px;
-    height: 28px;
-    border: 1px solid var(--line-control, var(--line));
-    border-radius: 6px;
+    width: 22px;
+    height: 22px;
+    border: 1px solid var(--line-input);
+    border-radius: 5px;
     background: var(--panel-ivory, var(--surface-alt));
     color: var(--text);
     cursor: pointer;
-    font-size: 16px;
+    font-size: 14px;
     line-height: 1;
+    padding: 0;
 }
 
 .prompt-view-tags-add:hover {
@@ -1337,15 +1356,17 @@ body.right-to-left #cg-info-button {
 
 .prompt-view-tag-chip {
     display: inline-flex;
-    align-items: center;
-    gap: 4px;
+    align-items: flex-start;
+    gap: 3px;
     max-width: 100%;
     border: 1px solid var(--line-control, var(--line));
     border-radius: 999px;
     background: rgba(160, 160, 160, 0.22);
     color: var(--text);
-    padding: 2px 6px 2px 10px;
-    font-size: 12px;
+    padding: 1px 5px 1px 8px;
+    font-size: var(--prompt-font-size, 14px);
+    line-height: var(--prompt-line-height, 1.4);
+    min-height: calc(var(--prompt-font-size, 14px) * 1.35);
     cursor: pointer;
 }
 
@@ -1380,6 +1401,7 @@ body.right-to-left #cg-info-button {
 
 .prompt-view-tag-chip.is-character {
     cursor: default;
+    align-items: center;
     background: rgba(90, 140, 180, 0.22);
     border-color: rgba(90, 140, 180, 0.5);
     padding-right: 10px;
@@ -1402,7 +1424,7 @@ body.right-to-left #cg-info-button {
 .prompt-view-tag-chip-role {
     flex: 0 0 auto;
     min-width: 14px;
-    font-size: 10px;
+    font-size: calc(var(--prompt-font-size, 14px) * 0.72);
     font-weight: 700;
     opacity: 0.85;
     line-height: 1;
@@ -1412,21 +1434,70 @@ body.right-to-left #cg-info-button {
     opacity: 0.45;
 }
 
+.prompt-view-tag-chip.is-disabled {
+    opacity: 0.45;
+    filter: grayscale(0.35);
+}
+
+.prompt-view-tag-chip.is-disabled .prompt-view-tag-chip-label {
+    text-decoration: line-through;
+}
+
+.prompt-view-tags-editor .view-tag-edit-enable {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.prompt-view-tags-editor .view-tag-edit-enable [class^="myCheckbox-"][class*="-span"] {
+    flex: 1 1 auto;
+    min-width: 0;
+    text-align: left;
+    font-size: 12px;
+}
+
+/* Global myCheckbox uses flex:0 (basis 0) and can collapse here. */
+.prompt-view-tags-editor .view-tag-edit-enable [class^="myCheckbox-"][class*="-input"] {
+    flex: 0 0 28px;
+    width: 28px;
+    min-width: 28px;
+    max-width: 28px;
+    height: 16px;
+    margin-right: 0;
+}
+
+.prompt-view-tags-editor .view-tag-edit-weight {
+    width: 100%;
+    box-sizing: border-box;
+}
+
+.prompt-view-tags-editor .view-tag-edit-weight [class^="mySlider-"][class*="-span"] {
+    font-size: 12px;
+}
+
 .prompt-view-tag-chip-label {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    max-width: 260px;
+    /* Prefer full tag text (compound tags can be long). */
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: none;
 }
 
 .prompt-view-tag-chip-x {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 16px;
-    height: 16px;
+    flex: 0 0 auto;
+    width: calc(var(--prompt-font-size, 14px) * 1.1);
+    height: calc(var(--prompt-font-size, 14px) * 1.1);
+    margin-top: 1px;
     border-radius: 50%;
-    font-size: 12px;
+    font-size: calc(var(--prompt-font-size, 14px) * 0.85);
     opacity: 0.7;
 }
 
@@ -1450,7 +1521,9 @@ body.right-to-left #cg-info-button {
 }
 
 .prompt-view-tags-manual {
+    /* Keep visible so autocomplete can escape; scroll lives on suggest list. */
     z-index: 10003;
+    overflow: visible;
 }
 
 .prompt-view-tags-editor,
@@ -1500,6 +1573,42 @@ body.right-to-left #cg-info-button {
     font-size: 12px;
     font-weight: 600;
 }
+
+.prompt-view-tags-editor-category-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+}
+
+.prompt-view-tags-editor-category-value {
+    display: inline-flex;
+    align-items: center;
+    width: fit-content;
+    max-width: 100%;
+    box-sizing: border-box;
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, var(--view-cat-color, #8a8a8a)) 34%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, var(--view-cat-color, #8a8a8a)) 62%, transparent);
+    color: var(--text);
+}
+
+:where([data-theme="light"]) .prompt-view-tags-editor-category-value {
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, var(--view-cat-color, #555555)) 20%, #ffffff);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, var(--view-cat-color, #555555)) 48%, transparent);
+}
+
+.prompt-view-tags-editor-category-value.color-general { --prompt-tag-chip-color: var(--prompt-tag-general, #7eb0d8); }
+.prompt-view-tags-editor-category-value.color-artist { --prompt-tag-chip-color: var(--prompt-tag-artist, #e0b84a); }
+.prompt-view-tags-editor-category-value.color-copyright { --prompt-tag-chip-color: var(--prompt-tag-copyright, #b08ad8); }
+.prompt-view-tags-editor-category-value.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #e88878); }
+.prompt-view-tags-editor-category-value.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #8fa892); }
+.prompt-view-tags-editor-category-value.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #6cbc9e); }
+.prompt-view-tags-editor-category-value.color-lore { --prompt-tag-chip-color: var(--prompt-tag-lore, #c4965e); }
+.prompt-view-tags-editor-category-value.color-special { --prompt-tag-chip-color: var(--prompt-tag-special, #a0a0a0); }
 
 .prompt-view-tags-editor-current {
     border-radius: 6px;
@@ -1719,6 +1828,7 @@ body.right-to-left #cg-info-button {
 
 .prompt-view-tags-manual-input-wrap {
     position: relative;
+    overflow: visible;
 }
 
 .prompt-view-tags-manual-input {
@@ -1733,17 +1843,17 @@ body.right-to-left #cg-info-button {
 }
 
 .prompt-view-tags-suggest {
+    /* Positioned against the viewport (appended to body) to avoid parent clip/scroll. */
     position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(100% + 2px);
-    z-index: 2;
-    max-height: 180px;
-    overflow: auto;
+    z-index: 10004;
+    max-height: min(240px, 40vh);
+    overflow-x: hidden;
+    overflow-y: auto;
     border: 1px solid var(--line);
     border-radius: 6px;
     background: var(--surface);
     box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+    box-sizing: border-box;
 }
 
 .prompt-view-tags-suggest-item {
@@ -1894,6 +2004,420 @@ body.right-to-left #cg-info-button {
     position: relative;
     width: 100%;
     display: flex;
+}
+
+/* Pinned prompt tags (common / positive / positive_right) — per-tag top/bottom */
+.prompt-pinned-tags {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 4px;
+    width: 100%;
+    box-sizing: border-box;
+    padding: 2px 4px 4px;
+    min-height: 0;
+    border-radius: 6px;
+}
+
+.prompt-pinned-tags.is-empty:not(.is-drag-active) {
+    display: none;
+}
+
+.prompt-pinned-tags.is-empty.is-drag-active {
+    display: flex;
+    min-height: 28px;
+    border: 1px dashed var(--line-control, var(--line));
+    opacity: 0.85;
+}
+
+.prompt-pinned-tags.is-drop-target {
+    border: 1px dashed var(--accent, #4a90d9);
+    background: color-mix(in srgb, var(--accent, #4a90d9) 12%, transparent);
+}
+
+.prompt-pinned-tags-chips {
+    display: flex;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    gap: 4px;
+    min-width: 0;
+    width: 100%;
+}
+
+.prompt-pinned-tag-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    max-width: 100%;
+    border: none;
+    border-radius: 999px;
+    /* Dark: soft tint over dark bg. Light overridden below for cleaner contrast. */
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 34%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 62%, transparent);
+    /* Text color set inline from the paired prompt text palette. */
+    color: inherit;
+    padding: 1px 5px 1px 8px;
+    font-size: var(--prompt-font-size, 14px);
+    line-height: var(--prompt-line-height, 1.4);
+    min-height: calc(var(--prompt-font-size, 14px) * 1.35);
+    cursor: grab;
+    text-align: left;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+    box-sizing: border-box;
+}
+
+:where([data-theme="light"]) .prompt-pinned-tag-chip {
+    /* Mix toward white so shells stay pastel and text stays readable. */
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, #555555) 20%, #ffffff);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, #555555) 48%, transparent);
+}
+
+.prompt-pinned-tag-chip-label,
+.prompt-pinned-tag-chip-x {
+    color: inherit;
+}
+
+.prompt-pinned-tag-chip.is-dragging {
+    opacity: 0.35;
+    pointer-events: none;
+}
+
+.prompt-pinned-tag-chip.is-drop-over {
+    box-shadow: inset 0 0 0 2px var(--accent, #4a90d9);
+}
+
+.prompt-pinned-tag-chip-ghost {
+    position: fixed;
+    left: 0;
+    top: 0;
+    z-index: 10010;
+    pointer-events: none;
+    opacity: 0.9;
+    margin: 0;
+}
+
+.prompt-pinned-tag-chip.shell-dan { border-radius: 999px; }
+.prompt-pinned-tag-chip.shell-e621 { border-radius: 4px; }
+.prompt-pinned-tag-chip.shell-character {
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 70%, transparent);
+}
+:where([data-theme="light"]) .prompt-pinned-tag-chip.shell-character {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--prompt-tag-chip-color, #555555) 55%, transparent);
+}
+.prompt-pinned-tag-chip.shell-special { border-radius: 999px; }
+
+.prompt-pinned-tag-chip.color-general { --prompt-tag-chip-color: var(--prompt-tag-general, #7eb0d8); }
+.prompt-pinned-tag-chip.color-artist { --prompt-tag-chip-color: var(--prompt-tag-artist, #e0b84a); }
+.prompt-pinned-tag-chip.color-copyright { --prompt-tag-chip-color: var(--prompt-tag-copyright, #b08ad8); }
+.prompt-pinned-tag-chip.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #e88878); }
+.prompt-pinned-tag-chip.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #8fa892); }
+.prompt-pinned-tag-chip.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #6cbc9e); }
+.prompt-pinned-tag-chip.color-lore { --prompt-tag-chip-color: var(--prompt-tag-lore, #c4965e); }
+.prompt-pinned-tag-chip.color-special { --prompt-tag-chip-color: var(--prompt-tag-special, #a0a0a0); }
+
+.prompt-pinned-tag-chip-label {
+    /* Full tag text; wrap only when wider than the row */
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: none;
+    min-width: 0;
+}
+
+.prompt-pinned-tag-chip-x {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 auto;
+    width: calc(var(--prompt-font-size, 14px) * 1);
+    height: calc(var(--prompt-font-size, 14px) * 1);
+    margin-top: 0;
+    border-radius: 50%;
+    font-size: calc(var(--prompt-font-size, 14px) * 0.85);
+    opacity: 0.75;
+    cursor: pointer;
+}
+
+.prompt-pinned-tag-chip-x:hover {
+    opacity: 1;
+    background: var(--accent-ring, rgba(0, 0, 0, 0.12));
+}
+
+/* Prompt-tag underlay tints (known tokens behind textarea glyphs) */
+.prompt-tag-host {
+    position: relative;
+    background: var(--surface);
+}
+
+.prompt-tag-measure {
+    position: absolute;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: 0;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    overflow: hidden;
+    color: transparent;
+    background: transparent;
+    margin: 0;
+}
+
+.prompt-tag-underlay {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.prompt-tag-host > textarea.prompt-tag-mode-v2 {
+    position: relative;
+    z-index: 1;
+    background: transparent !important;
+}
+
+.prompt-tag-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.prompt-tag-chip-bg,
+.prompt-tag-chip-hit {
+    position: absolute;
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: none;
+    max-width: none;
+}
+
+.prompt-tag-chip-bg {
+    pointer-events: none;
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 28%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 55%, transparent);
+}
+
+.prompt-tag-chip-hit {
+    pointer-events: auto;
+    background: transparent;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+}
+
+.prompt-tag-chip-bg.shell-dan,
+.prompt-tag-chip-hit.shell-dan {
+    border-radius: 4px;
+}
+
+.prompt-tag-chip-bg.shell-e621 {
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 55%, transparent);
+    background-image: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 3px,
+        color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 12%, transparent) 3px,
+        color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 12%, transparent) 4px
+    );
+}
+
+.prompt-tag-chip-bg.shell-character {
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 65%, transparent);
+}
+
+.prompt-tag-chip-bg.shell-special {
+    border-radius: 4px;
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 45%, transparent);
+    background: color-mix(in srgb, var(--prompt-tag-chip-color, #8a8a8a) 18%, transparent);
+}
+
+.prompt-tag-chip-hit.shell-e621 {
+    border-radius: 2px;
+}
+
+.prompt-tag-chip-hit.shell-character {
+    border-radius: 999px;
+}
+
+.prompt-tag-chip-hit.shell-special {
+    border-radius: 4px;
+}
+
+.prompt-tag-chip-bg.color-general,
+.prompt-tag-chip-hit.color-general { --prompt-tag-chip-color: var(--prompt-tag-general, #6b8cae); }
+.prompt-tag-chip-bg.color-artist,
+.prompt-tag-chip-hit.color-artist { --prompt-tag-chip-color: var(--prompt-tag-artist, #c4a35a); }
+.prompt-tag-chip-bg.color-copyright,
+.prompt-tag-chip-hit.color-copyright { --prompt-tag-chip-color: var(--prompt-tag-copyright, #8a6bb5); }
+.prompt-tag-chip-bg.color-character,
+.prompt-tag-chip-hit.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #d4786a); }
+.prompt-tag-chip-bg.color-meta,
+.prompt-tag-chip-hit.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #7a8a7a); }
+.prompt-tag-chip-bg.color-species,
+.prompt-tag-chip-hit.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #5a9e8a); }
+.prompt-tag-chip-bg.color-lore,
+.prompt-tag-chip-hit.color-lore { --prompt-tag-chip-color: var(--prompt-tag-lore, #9a7a5a); }
+.prompt-tag-chip-bg.color-special,
+.prompt-tag-chip-hit.color-special { --prompt-tag-chip-color: var(--prompt-tag-special, #8a8a8a); }
+
+.prompt-tag-chip-x {
+    position: absolute;
+    top: 50%;
+    right: -1px;
+    transform: translate(40%, -50%);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    font-size: 11px;
+    line-height: 1;
+    color: var(--text);
+    opacity: 0.8;
+    background: color-mix(in srgb, var(--surface, #222) 75%, transparent);
+    pointer-events: auto;
+}
+
+.prompt-tag-chip-x:hover {
+    opacity: 1;
+    background: var(--accent-ring, rgba(0, 0, 0, 0.12));
+}
+
+.prompt-tag-chip-editor {
+    display: grid;
+    gap: 8px;
+    box-sizing: border-box;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--surface);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+    padding: 8px;
+}
+
+.system-settings-prompt-tag-styles {
+    display: grid;
+    gap: 6px;
+    padding: 6px 0;
+    grid-column: 1 / -1;
+}
+
+.system-settings-prompt-tag-styles-title {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.system-settings-prompt-tag-styles-hint {
+    font-size: 11px;
+    opacity: 0.75;
+    line-height: 1.35;
+}
+
+.system-settings-prompt-tag-styles-legend {
+    display: flex;
+    gap: 12px;
+    font-size: 10px;
+    font-weight: 600;
+    opacity: 0.7;
+}
+
+.system-settings-prompt-tag-styles-legend span::before {
+    content: '';
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    border-radius: 2px;
+    border: 1px solid var(--line-control, var(--line));
+    vertical-align: -1px;
+}
+
+.system-settings-prompt-tag-styles-legend [data-theme-label="dark"]::before {
+    background: #555;
+}
+
+.system-settings-prompt-tag-styles-legend [data-theme-label="light"]::before {
+    background: #ddd;
+}
+
+.system-settings-prompt-tag-styles-section {
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 2px;
+}
+
+.system-settings-prompt-tag-styles-table {
+    border-collapse: separate;
+    border-spacing: 0 8px;
+    font-size: 11px;
+}
+
+.system-settings-prompt-tag-styles-table td.is-label {
+    width: 5.5em;
+    min-width: 5.5em;
+    max-width: 5.5em;
+    padding: 0 4px 0 16px;
+    text-align: right;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    vertical-align: middle;
+}
+
+.system-settings-prompt-tag-styles-table tr > td.is-label:first-child {
+    padding-left: 0;
+}
+
+.system-settings-prompt-tag-styles-table td.is-swatch {
+    width: 22px;
+    padding: 0;
+    vertical-align: middle;
+}
+
+.system-settings-prompt-tag-styles-table td.is-swatch + td.is-swatch {
+    /* Keep the two theme swatches tight; spacing lives between category groups. */
+    padding-left: 2px;
+}
+
+.system-settings-prompt-tag-color-name {
+    display: block;
+    line-height: 1.2;
+}
+
+.system-settings-prompt-tag-styles-table input[type="color"] {
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: 1px solid var(--line-control, var(--line));
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+    vertical-align: middle;
+}
+
+.system-settings-prompt-tag-styles-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.system-settings-prompt-tag-styles-actions button {
+    border: 1px solid var(--line-control, var(--line));
+    border-radius: 6px;
+    background: var(--surface-alt, var(--surface));
+    color: var(--text);
+    padding: 4px 8px;
+    font-size: 12px;
+    cursor: pointer;
 }
 
 /* Base styles for the dynamic resize handle */

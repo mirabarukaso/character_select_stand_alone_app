@@ -2,7 +2,8 @@ import { app, ipcMain } from 'electron';
 import path from 'node:path';
 import { loadJSONFile } from './fileHandlers.js';
 import * as fs from 'node:fs';
-import { emptyViewTagsUser, loadViewTagsUserFromDisk } from './viewTagsUserStore.js';
+import { emptyViewTagsUser, loadViewTagsUserFromDisk } from './prompt/viewTagsUserStore.js';
+import { normalizePromptPinnedTags } from '../renderer/prompt/promptPinnedTags.js';
 
 const CAT = '[GlobalSettings]'
 const appPath = app.isPackaged ? path.join(path.dirname(app.getPath('exe')), 'resources', 'app') : app.getAppPath();
@@ -81,6 +82,11 @@ const defaultSettings = {
     "view_background": "None",
     "view_style": "None",
     "view_tag_items": [],
+    "prompt_pinned_tags": {
+        "common": { "items": [] },
+        "positive": { "items": [] },
+        "positive_right": { "items": [] }
+    },
     // In-memory mirror of settings/view_tags/view_tags_user.json (not stored in profile JSON).
     "view_tags_user": {
         "angle": [],
@@ -134,6 +140,7 @@ const defaultSettings = {
     "ai_prompt_source": "brief",
     "prompt_ban" : "",
     "ptompt_textbox_autoresize": true,
+    "ptompt_textbox_alias_convert": false,
     "ptompt_textbox_fontsize": 14,
     "ptompt_textbox_heights": [3,3,3,2,2,1],
     
@@ -229,6 +236,7 @@ function migrateViewTagSettings(settings) {
     if (!Array.isArray(settings.view_tag_items)) {
         settings.view_tag_items = [];
     }
+    settings.prompt_pinned_tags = normalizePromptPinnedTags(settings.prompt_pinned_tags);
 
     const fromLegacy = isVersionBelow(settings.version, SETTINGS_SCHEMA_VERSION);
     const rawWeights = Array.isArray(settings.weights4dropdownlist) ? settings.weights4dropdownlist : [];
@@ -359,6 +367,7 @@ function saveSettings(fineName, settings) {
     if (!Array.isArray(settings.view_tag_items)) {
         settings.view_tag_items = [];
     }
+    settings.prompt_pinned_tags = normalizePromptPinnedTags(settings.prompt_pinned_tags);
     settings.weights4dropdownlist = normalizeCharacterWeights(settings.weights4dropdownlist, false);
     for (const key of LEGACY_VIEW_KEYS) {
         settings[key] = 'None';

@@ -14,7 +14,7 @@ import { setupGlobalSettings, setPreserveWsServiceSettings } from './scripts/mai
 import { setupAiPromptTemplates } from './scripts/main/aiPromptTemplates.js';
 import { setupDownloadFiles } from './scripts/main/downloadFiles.js';
 import { setupModelList } from './scripts/main/modelList.js';
-import { setupTagAutoCompleteBackend } from './scripts/main/tagAutoComplete_backend.js';
+import { setupTagAutoCompleteBackend } from './scripts/main/prompt/tagAutoComplete_backend.js';
 import { setupModelApi } from './scripts/main/remoteAI_backend.js';
 import { setupGenerateBackendComfyUI, sendToRenderer, cancelAllComfyUI } from './scripts/main/generate_backend_comfyui.js';
 import { setupGenerateBackendWebUI, cancelAllWebUI } from './scripts/main/generate_backend_webui.js';

@@ -188,7 +188,6 @@ export function setHostActive(host, pageId) {
     const pages = getHostPageIds(host);
     const showBar = pages.length > 1;
     host.classList.toggle('layout-tab-multi', showBar);
-    const prevActive = host.dataset.tabActive;
     const active = pages.includes(pageId) ? pageId : pages[0];
     host.dataset.tabActive = active || '';
 
@@ -582,7 +581,6 @@ export function extractPanelFromHost(panel, beforeEl, allowLast = false) {
     if (!host) {
         return panel;
     }
-    closeAllPromptViewDocks();
     const onlyPage = getHostPages(host).length <= 1;
     if (onlyPage && !allowLast) {
         return host;
@@ -696,7 +694,6 @@ export function unwrapHost(host) {
     if (!isTabHost(host)) {
         return;
     }
-    closeAllPromptViewDocks();
     const parent = host.parentElement;
     if (!parent) {
         host.remove();

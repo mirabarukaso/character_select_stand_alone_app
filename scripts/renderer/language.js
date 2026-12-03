@@ -4,7 +4,7 @@ import { SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } fr
 import { updateUiLayoutLanguage } from './uiLayout.js';
 import { GRID_SIZE_DEFAULT } from './customGallery.js';
 import { refreshFavoriteHotkeyButtons } from './components/myCollapsed.js';
-import { characterDropdownWeights } from './viewTags.js';
+import { characterDropdownWeights } from './prompt/viewTags.js';
 
 const CAT = '[Language]'
 
@@ -175,6 +175,48 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     globalThis.generate.webui_auth_enable.setTitle(LANG.webui_auth_enable);
     globalThis.generate.busy_retry_seconds.setTitle(LANG.busy_retry_seconds);
     globalThis.generate.busy_retry_counts.setTitle(LANG.busy_retry_counts);
+    const promptTagStylesHost = document.querySelector('.system-settings-prompt-tag-styles');
+    if (promptTagStylesHost) {
+        const titleEl = promptTagStylesHost.querySelector('.system-settings-prompt-tag-styles-title');
+        const hintEl = promptTagStylesHost.querySelector('.system-settings-prompt-tag-styles-hint');
+        const resetEl = promptTagStylesHost.querySelector('.system-settings-prompt-tag-styles-actions button');
+        if (titleEl) titleEl.textContent = LANG.prompt_tag_styles_title || titleEl.textContent;
+        if (hintEl) hintEl.textContent = LANG.prompt_tag_styles_hint || hintEl.textContent;
+        if (resetEl) resetEl.textContent = LANG.prompt_tag_styles_reset || resetEl.textContent;
+        for (const themeLabel of promptTagStylesHost.querySelectorAll('[data-theme-label]')) {
+            const theme = themeLabel.dataset.themeLabel;
+            if (theme === 'dark') {
+                themeLabel.textContent = LANG.prompt_tag_styles_dark || themeLabel.textContent;
+            } else if (theme === 'light') {
+                themeLabel.textContent = LANG.prompt_tag_styles_light || themeLabel.textContent;
+            }
+        }
+        for (const section of promptTagStylesHost.querySelectorAll('.system-settings-prompt-tag-styles-section')) {
+            if (section.dataset.section === 'tag') {
+                section.textContent = LANG.prompt_tag_styles_section_tag || section.textContent;
+            } else if (section.dataset.section === 'text') {
+                section.textContent = LANG.prompt_tag_styles_section_text || section.textContent;
+            }
+        }
+        for (const name of promptTagStylesHost.querySelectorAll('.system-settings-prompt-tag-color-name[data-color-key]')) {
+            const key = name.dataset.colorKey;
+            const group = name.dataset.group;
+            if (!key) {
+                continue;
+            }
+            if (group === 'text') {
+                name.textContent = LANG[`prompt_text_color_${key}`] || key;
+            } else {
+                name.textContent = LANG[`prompt_tag_color_${key}`] || key;
+            }
+        }
+        for (const input of promptTagStylesHost.querySelectorAll('input[data-color-key][data-theme="dark"]')) {
+            input.title = LANG.prompt_tag_styles_dark || input.title;
+        }
+        for (const input of promptTagStylesHost.querySelectorAll('input[data-color-key][data-theme="light"]')) {
+            input.title = LANG.prompt_tag_styles_light || input.title;
+        }
+    }
     globalThis.generate.ws_service?.setTitle(LANG.saac_enable);
     globalThis.generate.ws_addr?.setTitle(LANG.saac_addr);
     globalThis.generate.ws_port?.setTitle(LANG.saac_port);
@@ -196,6 +238,7 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     globalThis.prompt.negative.setTitle(LANG.api_neg_prompt);
     globalThis.prompt.exclude.setTitle(LANG.prompt_ban);
     globalThis.prompt.autoResize.setTitle(LANG.ptompt_textbox_autoresize);
+    globalThis.prompt.aliasConvert?.setTitle?.(LANG.ptompt_textbox_alias_convert);
     globalThis.prompt.fontSize.setTitle(LANG.ptompt_textbox_fontsize);
     globalThis.prompt.fullPreview?.setTitle?.(LANG.ptompt_textbox_full_preview);
 
@@ -302,6 +345,10 @@ export function updateSettings() {
         } else {
             globalThis.viewTagBar?.setItems?.(SETTINGS.view_tag_items || []);
         }
+        if (SETTINGS.prompt_pinned_tags && globalThis.globalSettings) {
+            globalThis.globalSettings.prompt_pinned_tags = SETTINGS.prompt_pinned_tags;
+        }
+        globalThis.promptPinnedBars?.syncFromSettings?.();
     }
 
     // need more careful for sampler and scheduler due to different list
@@ -388,6 +435,7 @@ export function updateSettings() {
     globalThis.prompt.negative.setValue(SETTINGS.api_neg_prompt);
     globalThis.prompt.exclude.setValue(SETTINGS.prompt_ban);
     globalThis.prompt.autoResize.setValue(SETTINGS.ptompt_textbox_autoresize);
+    globalThis.prompt.aliasConvert?.setValue?.(Boolean(SETTINGS.ptompt_textbox_alias_convert));
     globalThis.prompt.fontSize.setValue(SETTINGS.ptompt_textbox_fontsize);
     // Session-only pin; never persisted — always reset when settings load/switch.
     globalThis.prompt.fullPreview?.setValue?.(false);

@@ -122,6 +122,7 @@ export const sharedBodyHTML = `
                 <div class="system-settings-busy-retry-seconds"></div>
                 <div class="system-settings-busy-retry-counts"></div>
               </div>
+              <div class="system-settings-prompt-tag-styles"></div>
               <div class="system-settings-main-saac">
                 <div class="system-settings-saac-enable"></div>
                 <div class="system-settings-saac-addr"></div>
@@ -451,8 +452,9 @@ export const sharedBodyHTML = `
           </div>
 
           <div id="prompt-text-container" data-layout-id="prompt-text" data-layout-empty-drag="true">
-            <div id="prompt-textbox-settings">              
+            <div id="prompt-textbox-settings">
               <div class="prompt-textbox-autoresize"></div>
+              <div class="prompt-textbox-alias-convert"></div>
               <div class="prompt-textbox-fontsize"></div>
               <div class="prompt-textbox-full-preview"></div>
             </div>

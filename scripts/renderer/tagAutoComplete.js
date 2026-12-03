@@ -92,6 +92,33 @@ function formatSuggestion(suggestion) {
     return formatted;
 }
 
+/**
+ * Same adjustment autocomplete applies when inserting a tag into a prompt:
+ * strip heat suffixes, keep wildcards / :N / N: / W:H ratios, colon→space,
+ * underscore→space, escape `\ ( )`.
+ */
+export function formatTagForPrompt(promptText) {
+    const raw = String(promptText || '').trim();
+    if (!raw) {
+        return '';
+    }
+
+    const promptMatch = raw.match(/<b>(.*?)<\/b>/);
+    if (promptMatch) {
+        return formatSuggestion(promptMatch[1]);
+    }
+    // :3 or 3:
+    if (raw.startsWith(':') || raw.endsWith(':')) {
+        return raw;
+    }
+    // 1:1, 4:3, 16:9 ....
+    if (/^\d+:\d+$/.test(raw)) {
+        return raw;
+    }
+    // Other cases — first colon becomes a space, then escape specials.
+    return formatSuggestion(raw.replace(':', ' '));
+}
+
 
 function adjustWeight(isIncrease, textbox) {
     const { value, selectionStart: startPos, selectionEnd: endPos } = textbox;
@@ -301,26 +328,11 @@ export function setupSuggestionSystem() {
         }
 
         function applySuggestion(promptText) {
-            const promptMatch = promptText.match(/<b>(.*?)<\/b>/);
-            let formattedText = '';
-        
-            if (promptMatch) {
-                formattedText = formatSuggestion(promptMatch[1]);
-            } 
-            // :3 or 3:
-            else if (promptText.startsWith(':') || promptText.endsWith(':')) {
-                formattedText = promptText.trim();
-            } 
-            // 1:1, 4:3, 16:9 ....
-            else if (/^\d+:\d+$/.test(promptText.trim())) {
-                formattedText = promptText.trim();
-            } 
-            // Other cases
-            else {
-                formattedText = formatSuggestion(promptText.replace(':', ' '));
+            const formattedText = formatTagForPrompt(promptText);
+            if (!formattedText) {
+                return;
             }
 
-        
             const value = textbox.value;
             const cursorPosition = textbox.selectionStart;
         

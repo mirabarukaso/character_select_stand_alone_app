@@ -1,5 +1,9 @@
 import { showDialog } from './myDialog.js';
 import { sendWebSocketMessage } from '../../webserver/front/wsRequest.js';
+import {
+    pinSelectionAsTag,
+} from '../prompt/promptTagMode.js';
+import { boxKeyFromTextarea } from '../prompt/promptPinnedTags.js';
 
 function debounce(func, wait) {
     let timeout;
@@ -450,6 +454,14 @@ function updateRightClickMenu(){
 
     globalThis.rightClick.setTitle('lora_common_to_slot', LANG.right_menu_send_lora_to_slot);
     globalThis.rightClick.setTitle('lora_positive_to_slot', LANG.right_menu_send_lora_to_slot);
+    globalThis.rightClick.setTitle(
+        'prompt_extract_tag',
+        LANG.right_menu_prompt_extract_tag || 'Extract Tag (Shift+Enter)'
+    );
+    globalThis.rightClick.setTitle(
+        'prompt_restore_tag',
+        LANG.right_menu_prompt_restore_tag || 'Restore as Text'
+    );
 
     globalThis.rightClick.setTitle('compare_set_a_split', LANG.right_menu_compare_set_a);
     globalThis.rightClick.setTitle('compare_set_b_split', LANG.right_menu_compare_set_b);
@@ -613,6 +625,42 @@ function registerDefaultMenuItems() {
             }
         }
     });
+
+    globalThis.rightClick.append(
+        'prompt_extract_tag',
+        LANG.right_menu_prompt_extract_tag || 'Extract Tag (Shift+Enter)',
+        {
+            selector: [
+                '.myTextbox-prompt-common-textarea',
+                '.myTextbox-prompt-positive-textarea',
+                '.myTextbox-prompt-positive-right-textarea',
+            ].join(', '),
+            func: async (element) => {
+                const textbox = element.closest?.('textarea') || element;
+                if (!(textbox instanceof HTMLTextAreaElement) || !boxKeyFromTextarea(textbox)) {
+                    return;
+                }
+                textbox.focus();
+                await pinSelectionAsTag(textbox);
+            }
+        }
+    );
+    globalThis.rightClick.append(
+        'prompt_restore_tag',
+        LANG.right_menu_prompt_restore_tag || 'Restore as Text',
+        {
+            selector: '.prompt-pinned-tag-chip',
+            func: (element) => {
+                const chip = element.closest?.('.prompt-pinned-tag-chip') || element;
+                const boxKey = chip?.dataset?.box;
+                const index = Number.parseInt(chip?.dataset?.index || '-1', 10);
+                if (!boxKey || !Number.isInteger(index) || index < 0) {
+                    return;
+                }
+                globalThis.promptPinnedBars?.restoreToText?.(boxKey, index);
+            }
+        }
+    );
 
     // line-------------------
     globalThis.rightClick.append('separator_1', null, null);

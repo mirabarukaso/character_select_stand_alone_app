@@ -8,7 +8,12 @@ import {
     loadViewTagsUserFromDisk,
     normalizeViewTagsUser,
     saveViewTagsUserToDisk,
-} from './viewTagsUserStore.js';
+} from './prompt/viewTagsUserStore.js';
+import {
+    loadPromptTagStylesFromDisk,
+    normalizePromptTagStyles,
+    savePromptTagStylesToDisk,
+} from './prompt/promptTagStylesStore.js';
 
 const CAT = '[FileCache]';
 
@@ -52,6 +57,14 @@ function hydrateViewTagsUserFromDisk() {
     const catalog = loadViewTagsUserFromDisk();
     syncViewTagsUserToSettings(catalog);
     return catalog;
+}
+
+function getPromptTagStyles() {
+    return structuredClone(normalizePromptTagStyles(loadPromptTagStylesFromDisk()));
+}
+
+function savePromptTagStyles(raw) {
+    return savePromptTagStylesToDisk(raw);
 }
 
 function loadFileEx(saveDir, fileName, dataPointer)
@@ -137,6 +150,8 @@ function setupCachedFiles(thumbSelect) {
 
     ipcMain.handle('get-view-tags-user', async () => getViewTagsUser());
     ipcMain.handle('save-view-tags-user', async (event, payload) => saveViewTagsUser(payload));
+    ipcMain.handle('get-prompt-tag-styles', async () => getPromptTagStyles());
+    ipcMain.handle('save-prompt-tag-styles', async (event, payload) => savePromptTagStyles(payload));
 
     ipcMain.handle('update-cached-character-thumb', async (event, thumbSelect) => {
         return await updateCharacterThumb(thumbSelect);
@@ -248,4 +263,6 @@ export {
     getViewTagsUser,
     saveViewTagsUser,
     hydrateViewTagsUserFromDisk,
+    getPromptTagStyles,
+    savePromptTagStyles,
 };

@@ -6,8 +6,38 @@ import { generateRandomSeed, resolveGenerateSeed, getTagAssist, getLoRAs, replac
     getPreviewSeed, getPreviewThemeColors, appendPreviewMetaInfo } from './generate.js';
 import { processRandomString } from './tools/nestedBraceParsing.js';
 import { sendWebSocketMessage } from '../webserver/front/wsRequest.js';
-import { filterPrompts } from './tools/promptFilter.js';
+import { filterPrompts } from './prompt/promptFilter.js';
+import {
+    canonicalizeAliasesInPrompt,
+    canonicalizePromptPair,
+    formatAliasConvertFinalInfo,
+} from './prompt/aliasCanonicalize.js';
 import { readForgeDtypeSettings } from '../main/sageFp16Switch.js';
+import { serializePromptTextFast } from './prompt/promptSerialize.js';
+import { getPromptTextColor } from './prompt/promptTagMode.js';
+import {
+    joinPromptBox,
+    normalizePromptPinnedTags,
+} from './prompt/promptPinnedTags.js';
+
+function readPromptSerialized(component, boxKey = null) {
+    const raw = typeof component?.getValue === 'function' ? component.getValue() : '';
+    let text = raw;
+    try {
+        text = serializePromptTextFast(raw);
+    } catch {
+        text = raw;
+    }
+    if (!boxKey) {
+        return text;
+    }
+    try {
+        const store = normalizePromptPinnedTags(globalThis.globalSettings?.prompt_pinned_tags);
+        return joinPromptBox(store[boxKey], text);
+    } catch {
+        return text;
+    }
+}
 
 
 // eslint-disable-next-line sonarjs/cognitive-complexity
@@ -115,18 +145,21 @@ function appendRegionalSide(blocks, positiveColor) {
 
 // eslint-disable-next-line sonarjs/cognitive-complexity
 function getPrompts(character_left, character_right, views, ai='', apiInterface = 'None', loop = -1, seed = null){
-    const commonColor = (globalThis.globalSettings.css_style==='dark')?'darkorange':'Sienna';
+    const commonColor = getPromptTextColor('common')
+        || ((globalThis.globalSettings.css_style==='dark')?'darkorange':'Sienna');
     const viewColor = (globalThis.globalSettings.css_style==='dark')?'BurlyWood':'Brown';
     const aiColor = (globalThis.globalSettings.css_style==='dark')?'hotpink':'Purple';
     const characterColor = (globalThis.globalSettings.css_style==='dark')?'DeepSkyBlue':'MidnightBlue';
-    const positiveColor = (globalThis.globalSettings.css_style==='dark')?'LawnGreen':'SeaGreen';
-    const positiveRColor = (globalThis.globalSettings.css_style==='dark')?'LightSkyBlue':'Navy';
+    const positiveColor = getPromptTextColor('positive')
+        || ((globalThis.globalSettings.css_style==='dark')?'LawnGreen':'SeaGreen');
+    const positiveRColor = getPromptTextColor('positive_right')
+        || ((globalThis.globalSettings.css_style==='dark')?'LightSkyBlue':'Navy');
 
-    let common = globalThis.prompt.common.getValue();
-    let positive = globalThis.prompt.positive.getValue().trim();
-    let positiveR = globalThis.prompt.positive_right.getValue().trim();
+    let common = readPromptSerialized(globalThis.prompt.common, 'common');
+    let positive = readPromptSerialized(globalThis.prompt.positive, 'positive').trim();
+    let positiveR = readPromptSerialized(globalThis.prompt.positive_right, 'positive_right').trim();
     let aiPrompt = ai.trim();
-    const exclude = globalThis.prompt.exclude.getValue();
+    const exclude = readPromptSerialized(globalThis.prompt.exclude);
 
     if (common) {
         const trimmedCommon = common.trim();
@@ -194,19 +227,31 @@ export function composeRegionalForAi() {
     }
 }
 
-export function composeRegionalFullPromptPreview() {
+export async function composeRegionalFullPromptPreview() {
     try {
         const seed = getPreviewSeed();
         const views = getViewTags(seed);
         const { left, right } = previewRegionalCharacters();
         const api = globalThis.generate?.api_interface?.getValue?.() || 'None';
-        const { posLc, posRc, lora } = getPrompts(left, right, views, '', api, -1, seed);
+        let { posL, posLc, posR, posRc, lora } = getPrompts(left, right, views, '', api, -1, seed);
         const { negativeColor, brownColor, loraColor } = getPreviewThemeColors();
-        const negative = globalThis.prompt?.negative?.getValue?.() || '';
+        let negative = readPromptSerialized(globalThis.prompt?.negative);
         const regional = createRegional(api);
         const includeRefiner = globalThis.globalSettings?.api_model_type === 'Checkpoint';
 
+        const leftConverted = await canonicalizePromptPair(posL, posLc);
+        const rightConverted = await canonicalizePromptPair(posR, posRc);
+        posLc = leftConverted.colored;
+        posRc = rightConverted.colored;
+        const negConverted = await canonicalizeAliasesInPrompt(negative);
+        negative = negConverted.text;
+
         let finalInfo = '';
+        finalInfo += formatAliasConvertFinalInfo([
+            ...leftConverted.conversions,
+            ...rightConverted.conversions,
+            ...negConverted.conversions,
+        ]);
         if (lora) {
             finalInfo += `LoRA:\n[color=${loraColor}]${lora}[/color]\n\n`;
         }
@@ -459,6 +504,13 @@ async function createPrompt(runSame, aiPromot, apiInterface, loop=-1, seedOverri
         posR = processRandomString(posR, expandSeedR);
         posRc = processRandomString(posRc, expandSeedR);
 
+        const leftConverted = await canonicalizePromptPair(posL, posLc);
+        const rightConverted = await canonicalizePromptPair(posR, posRc);
+        posL = leftConverted.plain;
+        posLc = leftConverted.colored;
+        posR = rightConverted.plain;
+        posRc = rightConverted.colored;
+
         if(lora === ''){
             positivePromptLeft = posL;
             positivePromptRight = posR;
@@ -471,8 +523,14 @@ async function createPrompt(runSame, aiPromot, apiInterface, loop=-1, seedOverri
         }
         positivePromptLeftColored = posLc;
         positivePromptRightColored = posRc;
-        const mergedNegativePrompt = [globalThis.prompt.negative.getValue(), negative_tags].filter(Boolean).join(', ').trim();
-        negativePrompt = mergedNegativePrompt;
+        const mergedNegativePrompt = [readPromptSerialized(globalThis.prompt.negative), negative_tags].filter(Boolean).join(', ').trim();
+        const negConverted = await canonicalizeAliasesInPrompt(mergedNegativePrompt);
+        negativePrompt = negConverted.text;
+        finalInfo += formatAliasConvertFinalInfo([
+            ...leftConverted.conversions,
+            ...rightConverted.conversions,
+            ...negConverted.conversions,
+        ]);
         thumbImage = thumb;
         charactersName = characters;         
         img_prefix = image_prefix;

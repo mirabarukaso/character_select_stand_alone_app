@@ -17,7 +17,7 @@ import { refreshTabLabelHints } from './uiLayoutTabs.js';
 import { DIFFUSION_DTYPE, FORGE_UNET_STORAGE_AUTOMATIC, SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } from '../types.js';
 import { FORGE_FP16_PLUGIN_URL, isFp16CastDtype, visibleDiffusionDtype, visibleForgeStorageDtype } from '../main/sageFp16Switch.js';
 import { cancelAutoRetry, isAutoRetryRunning } from './tools/autoRetry.js';
-import { characterDropdownWeights } from './viewTags.js';
+import { characterDropdownWeights } from './prompt/viewTags.js';
 
 export async function callback_mySettingList(index, selectedValue) {    
     if(!globalThis.initialized)
@@ -114,7 +114,8 @@ export async function callback_mySettingList(index, selectedValue) {
     flushSlots();    
 
     callback_ptompt_textbox_fontsize(globalThis.globalSettings.ptompt_textbox_fontsize);
-    callback_ptompt_textbox_autoresize(globalThis.globalSettings.ptompt_textbox_autoresize);    
+    callback_ptompt_textbox_autoresize(globalThis.globalSettings.ptompt_textbox_autoresize);
+    callback_ptompt_textbox_alias_convert(Boolean(globalThis.globalSettings.ptompt_textbox_alias_convert));
 
     // Done
     globalThis.initialized = true;
@@ -728,6 +729,12 @@ export function callback_ptompt_textbox_autoresize(value) {
         // set to manual hight
         set_prompt_textBox_Heights();
     }
+}
+
+export function callback_ptompt_textbox_alias_convert(value) {
+    globalThis.globalSettings.ptompt_textbox_alias_convert = Boolean(value);
+    // Refresh pinned/hovered full-prompt preview so Alias Convert shows immediately.
+    globalThis.prompt?.fullPreview?.refresh?.();
 }
 
 export function callback_ptompt_textbox_fontsize(value) { 
