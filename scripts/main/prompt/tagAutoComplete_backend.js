@@ -16,6 +16,7 @@ const groupNames = {
     // E621 groups (0+7)
     7: '&lt;G&gt;',     // General
     8: '&lt;A&gt;',     // Artist
+    9: '&lt;N&gt;',     // Contributor
     10: '&lt;©&gt;',    // Copyright
     11: '&lt;C&gt;',    // Character
     12: '&lt;S&gt;',    // Species
@@ -46,7 +47,7 @@ class PromptManager {
 
     static isE621Group(group) {
         const g = Number(group);
-        return g === 7 || g === 8 || g === 10 || g === 11 || g === 12 || g === 14 || g === 15;
+        return g === 7 || g === 8 || g === 9 || g === 10 || g === 11 || g === 12 || g === 14 || g === 15;
     }
 
     static aliasKeyVariants(text) {
@@ -102,6 +103,7 @@ class PromptManager {
         }
     }
 
+    // eslint-disable-next-line sonarjs/cognitive-complexity
     rebuildPromptIndex() {
         this.promptByKey = new Map();
         this.aliasByKey = new Map();
@@ -284,8 +286,8 @@ class PromptManager {
             const group = parts[1].trim().match(/^\d+$/) ? Number.parseInt(parts[1]) : 0;
             const newAliases = parts[2].trim();
 
-            if (group === 1 || group === 8) {
-                // Skip artist name translations
+            if (group === 1 || group === 8 || group === 9) {
+                // Skip artist / contributor name translations
                 continue;
             }
 

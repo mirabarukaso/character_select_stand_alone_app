@@ -1,3 +1,4 @@
+import { setupCheckbox } from './myCheckbox.js';
 import { setupSlider } from './mySlider.js';
 import {
     appearanceForPinnedItem,
@@ -469,6 +470,9 @@ export function setupPromptPinnedTagBars(containers) {
         textInput.value = item.text;
         textField.append(textLabel, textInput);
 
+        const enableHost = document.createElement('div');
+        enableHost.className = 'view-tag-edit-enable prompt-view-tags-editor-field is-full';
+
         const weightHost = document.createElement('div');
         weightHost.className = 'prompt-pinned-edit-weight view-tag-edit-weight prompt-view-tags-editor-field is-full';
 
@@ -488,7 +492,7 @@ export function setupPromptPinnedTagBars(containers) {
         cancelBtn.textContent = lang().setup_cancel || 'Cancel';
         actions.append(saveBtn, delBtn, cancelBtn);
 
-        editor.append(heading, categoryField, textField, weightHost, actions);
+        editor.append(heading, categoryField, textField, enableHost, weightHost, actions);
         document.body.appendChild(editor);
 
         let latestMembers = [];
@@ -522,6 +526,22 @@ export function setupPromptPinnedTagBars(containers) {
         textInput.addEventListener('input', () => {
             scheduleCategoryRefresh(textInput.value);
         });
+
+        const enableCtrl = setupCheckbox(
+            'view-tag-edit-enable',
+            lang().prompt_pinned_enabled || lang().view_tag_enabled || 'Enable',
+            item.enabled !== false,
+            true,
+            (checked) => {
+                const next = readStore();
+                const target = next[boxKey]?.items?.[index];
+                if (!target) {
+                    return;
+                }
+                target.enabled = checked !== false;
+                persistAndRender(next);
+            }
+        );
 
         const weightCtrl = setupSlider(
             'prompt-pinned-edit-weight',
@@ -593,6 +613,7 @@ export function setupPromptPinnedTagBars(containers) {
                     target.text = text;
                     const w = Number.parseFloat(weightCtrl?.getFloat?.() ?? weightCtrl?.getValue?.() ?? 1);
                     target.weight = Number.isFinite(w) && w > 0 ? Number(w.toFixed(2)) : 1;
+                    target.enabled = enableCtrl?.getValue?.() !== false;
                     const group = primaryGroupFromMembers(members);
                     if (group == null) {
                         delete target.group;
@@ -830,12 +851,14 @@ export function setupPromptPinnedTagBars(containers) {
 
         function renderChip(item, globalIndex, dockLocalIndex, chipsEl, dock) {
             const appearance = appearanceForPinnedItem(item);
+            const disabled = item.enabled === false;
             const chip = document.createElement('div');
             chip.className = [
                 'prompt-pinned-tag-chip',
                 `shell-${appearance.shell}`,
                 `color-${appearance.colorKey}`,
-            ].join(' ');
+                disabled ? 'is-disabled' : '',
+            ].filter(Boolean).join(' ');
             chip.setAttribute('role', 'button');
             chip.tabIndex = 0;
             chip.dataset.box = boxKey;
@@ -846,25 +869,31 @@ export function setupPromptPinnedTagBars(containers) {
             if (textColor) {
                 chip.style.color = textColor;
             }
-            // Immediate tip from stored fields; async refresh prefers translation / EN alias.
-            const quickTip = resolveTagHoverTip(item.text, {
-                known: Boolean(item.alias || item.group != null),
-                alias: item.alias || '',
-                aliases: item.alias || '',
-                prompt: item.text || '',
-                matchedAlias: false,
-            });
-            if (quickTip) {
-                chip.title = quickTip;
+            if (disabled) {
+                chip.title = lang().prompt_pinned_disabled_tip
+                    || lang().view_tag_disabled_tip
+                    || 'Disabled — not inserted into prompt';
+            } else {
+                // Immediate tip from stored fields; async refresh prefers translation / EN alias.
+                const quickTip = resolveTagHoverTip(item.text, {
+                    known: Boolean(item.alias || item.group != null),
+                    alias: item.alias || '',
+                    aliases: item.alias || '',
+                    prompt: item.text || '',
+                    matchedAlias: false,
+                });
+                if (quickTip) {
+                    chip.title = quickTip;
+                }
+                void lookupTagHoverTip(item.text).then((tip) => {
+                    if (!chip.isConnected || chip.classList.contains('is-disabled')) {
+                        return;
+                    }
+                    if (tip) {
+                        chip.title = tip;
+                    }
+                });
             }
-            void lookupTagHoverTip(item.text).then((tip) => {
-                if (!chip.isConnected) {
-                    return;
-                }
-                if (tip) {
-                    chip.title = tip;
-                }
-            });
             if (dragState?.active && dragState.boxKey === boxKey && dragState.fromIndex === globalIndex) {
                 chip.classList.add('is-dragging');
                 dragState.chip = chip;
@@ -1069,6 +1098,7 @@ export function setupPromptPinnedTagBars(containers) {
                     text: String(item.text || '').trim(),
                     weight: Number(item.weight) > 0 ? Number(Number(item.weight).toFixed(2)) : 1,
                     dock: item.dock === 'bottom' ? 'bottom' : 'top',
+                    enabled: item.enabled !== false,
                 };
                 if (item.group != null) {
                     entry.group = item.group;

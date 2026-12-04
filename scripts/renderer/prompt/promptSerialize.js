@@ -6,7 +6,7 @@ export const WEIGHT_UI_MAX = 3;
 const TRAILING_PUNCT_RE = /[,.!?;:，。！？；：]\s*$/;
 
 export const DAN_GROUPS = new Set([0, 1, 3, 4, 5]);
-export const E621_GROUPS = new Set([7, 8, 10, 11, 12, 14, 15]);
+export const E621_GROUPS = new Set([7, 8, 9, 10, 11, 12, 14, 15]);
 export const CHARACTER_GROUPS = new Set([4, 11]);
 export const WILDCARD_GROUP = 255;
 
@@ -44,6 +44,8 @@ export function groupToColorKey(group) {
         case 5:
         case 14:
             return 'meta';
+        case 9:
+            return 'contributor';
         case 12:
             return 'species';
         case 15:

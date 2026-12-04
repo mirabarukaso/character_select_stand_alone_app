@@ -1606,6 +1606,7 @@ body.right-to-left #cg-info-button {
 .prompt-view-tags-editor-category-value.color-copyright { --prompt-tag-chip-color: var(--prompt-tag-copyright, #b08ad8); }
 .prompt-view-tags-editor-category-value.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #e88878); }
 .prompt-view-tags-editor-category-value.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #8fa892); }
+.prompt-view-tags-editor-category-value.color-contributor { --prompt-tag-chip-color: var(--prompt-tag-contributor, #e09ab8); }
 .prompt-view-tags-editor-category-value.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #6cbc9e); }
 .prompt-view-tags-editor-category-value.color-lore { --prompt-tag-chip-color: var(--prompt-tag-lore, #c4965e); }
 .prompt-view-tags-editor-category-value.color-special { --prompt-tag-chip-color: var(--prompt-tag-special, #a0a0a0); }
@@ -2084,6 +2085,15 @@ body.right-to-left #cg-info-button {
     pointer-events: none;
 }
 
+.prompt-pinned-tag-chip.is-disabled {
+    opacity: 0.45;
+    filter: grayscale(0.35);
+}
+
+.prompt-pinned-tag-chip.is-disabled .prompt-pinned-tag-chip-label {
+    text-decoration: line-through;
+}
+
 .prompt-pinned-tag-chip.is-drop-over {
     box-shadow: inset 0 0 0 2px var(--accent, #4a90d9);
 }
@@ -2114,6 +2124,7 @@ body.right-to-left #cg-info-button {
 .prompt-pinned-tag-chip.color-copyright { --prompt-tag-chip-color: var(--prompt-tag-copyright, #b08ad8); }
 .prompt-pinned-tag-chip.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #e88878); }
 .prompt-pinned-tag-chip.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #8fa892); }
+.prompt-pinned-tag-chip.color-contributor { --prompt-tag-chip-color: var(--prompt-tag-contributor, #e09ab8); }
 .prompt-pinned-tag-chip.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #6cbc9e); }
 .prompt-pinned-tag-chip.color-lore { --prompt-tag-chip-color: var(--prompt-tag-lore, #c4965e); }
 .prompt-pinned-tag-chip.color-special { --prompt-tag-chip-color: var(--prompt-tag-special, #a0a0a0); }
@@ -2263,6 +2274,8 @@ body.right-to-left #cg-info-button {
 .prompt-tag-chip-hit.color-character { --prompt-tag-chip-color: var(--prompt-tag-character, #d4786a); }
 .prompt-tag-chip-bg.color-meta,
 .prompt-tag-chip-hit.color-meta { --prompt-tag-chip-color: var(--prompt-tag-meta, #7a8a7a); }
+.prompt-tag-chip-bg.color-contributor,
+.prompt-tag-chip-hit.color-contributor { --prompt-tag-chip-color: var(--prompt-tag-contributor, #c87898); }
 .prompt-tag-chip-bg.color-species,
 .prompt-tag-chip-hit.color-species { --prompt-tag-chip-color: var(--prompt-tag-species, #5a9e8a); }
 .prompt-tag-chip-bg.color-lore,

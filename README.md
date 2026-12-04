@@ -453,7 +453,7 @@ Try SAA Regional Condition with only 3 steps:
 <img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/regionalCondition.png" width=35%>   
 
 ## Semi-Auto Tag Complete
-Tags credits from [DraconicDragon/dbr-e621-lists-archive/danbooru_e621_merged_2026-04-01_pt20-ia-dd-ed-spc.csv](https://github.com/DraconicDragon/dbr-e621-lists-archive/blob/main/tag-lists/danbooru_e621_merged/README.MD)    
+Tags credits from [DraconicDragon/danbooru_e621_merged_2026-10-01_pt20-ia-dd-ed-spc.csv](https://github.com/DraconicDragon/dbr-e621-lists-archive/blob/main/tag-lists/danbooru_e621_merged/README.MD)    
 
 <img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/tagAutoComplete.png" width=45%>   
 
@@ -464,7 +464,8 @@ Use `mouse` to select the prompt word, but you can also use the `keyboard up and
 `ctrl + up` and `ctrl + down` arrow to adjust the weight of the current tag, or adjust multiple tags by selecting a fragment, the usage is similar to comfyui and webui, but some details of the logic may be different.      
 
 Supports English and Chinese(translate file required) tag search.     
-**Special thanks to Kiratian(天痕) for helping to translate the tags into Chinese version.**
+**Special thanks to Kiratian(天痕) for helping to translate the 1st revision tags into Chinese.**
+**2nd revision added by Qwen3.8-27B**
 
 *Artist Search for Anima and others*
 Activate it using the `@` symbol. The result will be filtered by groups `1` and `8`.       
@@ -479,6 +480,7 @@ To apply the `Artist` tag in `Anima Model`, you need to add an `@` symbol at the
 | `[M]` | 5 | Meta | Danbooru |
 | `<G>` | 7 | General | E621 |
 | `<A>` | 8 | Artist | E621 |
+| `<N>` | 9 | Contributor | E621 |
 | `<©>` | 10 | Copyright | E621 |
 | `<C>` | 11 | Character | E621 |
 | `<S>` | 12 | Species | E621 |

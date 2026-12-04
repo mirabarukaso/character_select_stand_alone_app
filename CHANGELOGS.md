@@ -1,9 +1,15 @@
+2026.12.04 v2.13.2      
+Add, Chip Prompt edit panel: Enable toggle               
+Change, Update remote Danbooru/E621 tags to 2026-10-01        
+
+
 2026.12.03 v2.13.1      
 Add, Chip Prompt: pin tags from `Common` / `Positive` as colored chips (top/bottom dock, drag reorder, edit weight/text, `Shift+Enter` or `right-click` extract; generate joins chips + textarea)      
 Add, View Tag edit panel: change tag, enable toggle, weight slider; fix empty-area layout drag / alignment      
 Add, Shared Prompt Tag color settings        
 Add, Alias to Tag auto convert trigger       
 Bugs fix       
+
 
 
 2026.12.02 v2.13.0      

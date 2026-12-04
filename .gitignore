@@ -38,3 +38,6 @@ scripts/python/saa-agent/*.png
 /scripts/python/thumb-compare/output/*.txt
 
 data/waiANIMA_v10Base10_thumbs.json
+/scripts/python/tag-zh-sync/__pycache__
+scripts/python/tag-zh-sync/.ignore_tags.txt
+scripts/python/tag-zh-sync/.translate_cache.jsonl

@@ -47,6 +47,7 @@ function normalizeItem(raw, fallbackDock = 'top') {
         text,
         weight: normalizeWeight(raw.weight),
         dock: normalizeDock(raw.dock, fallbackDock),
+        enabled: raw.enabled !== false,
     };
     if (raw.group != null && Number.isFinite(Number(raw.group))) {
         item.group = Number(raw.group);
@@ -190,7 +191,11 @@ export function serializePinnedItem(item) {
 }
 
 export function serializePinnedItems(items) {
-    return (items || []).map(serializePinnedItem).filter(Boolean).join(', ');
+    return (items || [])
+        .filter((item) => item?.enabled !== false)
+        .map(serializePinnedItem)
+        .filter(Boolean)
+        .join(', ');
 }
 
 export function serializePinnedBox(box, dock = null) {
