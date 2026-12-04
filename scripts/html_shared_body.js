@@ -58,7 +58,7 @@ export const sharedBodyHTML = `
       </div>
 
       <div id="full-width">
-        <div class="layout-character-host" data-layout-id="character">
+        <div class="layout-character-host is-slot-collapsed" data-layout-id="character">
           <div class="dropdown-character"></div>
           <div class="dropdown-character-regional"></div>
         </div>
@@ -141,25 +141,6 @@ export const sharedBodyHTML = `
                   <div class="system-settings-backend-log-copy"></div>
                 </div>
               </div>
-              <div class="system-settings-hotkeys">
-                <div class="system-settings-labeled">
-                  <div class="system-settings-labeled-hint" data-settings-hint="hotkey_favorite_add"></div>
-                  <div class="system-settings-hotkey-actions">
-                    <div class="system-settings-hotkey-add-current system-settings-hotkey-value"></div>
-                    <div class="system-settings-hotkey-add-change"></div>
-                    <div class="system-settings-hotkey-add-default"></div>
-                  </div>
-                </div>
-                <div class="system-settings-labeled">
-                  <div class="system-settings-labeled-hint" data-settings-hint="hotkey_favorite_del"></div>
-                  <div class="system-settings-hotkey-actions">
-                    <div class="system-settings-hotkey-del-current system-settings-hotkey-value"></div>
-                    <div class="system-settings-hotkey-del-change"></div>
-                    <div class="system-settings-hotkey-del-default"></div>
-                  </div>
-                </div>
-                <div class="system-settings-labeled-hint" data-settings-hint="hotkey_favorite_search"></div>
-              </div>
               <div class="system-settings-main-2">
                 <div></div>
                 <div class="system-settings-api-fliter"></div>
@@ -233,8 +214,6 @@ export const sharedBodyHTML = `
             </div>
             <div class="regional-condition-main">
               <div class="regional-condition-settings-1">
-                <div></div>
-                <div class="regional-condition-swap"></div>
                 <div class="regional-condition-image-ratio"></div>
                 <div class="regional-condition-overlap-ratio"></div>
                 <div class="regional-condition-strength-left"></div>
@@ -453,6 +432,7 @@ export const sharedBodyHTML = `
 
           <div id="prompt-text-container" data-layout-id="prompt-text" data-layout-empty-drag="true">
             <div id="prompt-textbox-settings">
+              <div class="prompt-add-grid" data-layout-no-empty-drag="true"></div>
               <div class="prompt-textbox-autoresize"></div>
               <div class="prompt-textbox-alias-convert"></div>
               <div class="prompt-textbox-fontsize"></div>

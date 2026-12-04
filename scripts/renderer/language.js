@@ -48,6 +48,7 @@ function checkElement(input, targetArray) {
   return inputArray.some(element => targetArray.includes(element));
 }
 
+// eslint-disable-next-line sonarjs/cognitive-complexity
 export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     if(!safeCheck)
         return;    
@@ -107,6 +108,7 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     globalThis.characterListRegional.setValueOnly(globalThis.globalSettings.language === 'en-US');
 
     globalThis.viewTagBar?.updateLanguage?.();
+    globalThis.characterChipBar?.updateLanguage?.();
 
     // Gallery Thumb
     let labels = document.querySelector('#gallery-thumb-span');
@@ -114,7 +116,7 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
 
     globalThis.generate.regionalCondition.setTitle(LANG.regional_condition);
     globalThis.generate.regionalCondition_dummy.setTitle(LANG.regional_condition);
-    globalThis.regional.swap.setTitle(LANG.regional_swap);
+    globalThis.regional.swap?.setTitle?.(LANG.regional_swap);
     globalThis.regional.overlap_ratio.setTitle(LANG.regional_overlap_ratio);
     globalThis.regional.image_ratio.setTitle(LANG.regional_image_ratio);
     globalThis.regional.str_left.setTitle(LANG.regional_str_left);
@@ -292,7 +294,7 @@ export function updateSettings() {
 
     globalThis.generate.regionalCondition.setValue(SETTINGS.regional_condition);
     globalThis.generate.regionalCondition_dummy.setValue(SETTINGS.regional_condition);
-    globalThis.regional.swap.setValue(SETTINGS.regional_swap);
+    globalThis.regional.swap?.setValue?.(SETTINGS.regional_swap);
     globalThis.regional.overlap_ratio.setValue(SETTINGS.regional_overlap_ratio);
     globalThis.regional.image_ratio.setValue(SETTINGS.regional_image_ratio);
     globalThis.regional.str_left.setValue(SETTINGS.regional_str_left);
@@ -330,6 +332,8 @@ export function updateSettings() {
         globalThis.characterListRegional.setTextValue(0, weights[3]);
         globalThis.characterListRegional.setTextValue(1, weights[4]);
     }
+    globalThis.characterChipBar?.refresh?.();
+    void globalThis.refreshCharacterThumbs?.();
     
     globalThis.generate.tag_assist.setValue(SETTINGS.tag_assist);
     globalThis.generate.wildcard_random.setValue(SETTINGS.wildcard_random);

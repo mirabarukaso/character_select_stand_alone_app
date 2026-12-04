@@ -1,0 +1,63 @@
+{
+  "version": 2,
+  "left": [
+    {
+      "type": "tab-host",
+      "active": "prompt-text",
+      "titles": {},
+      "pages": [
+        "prompt-text",
+        "add-lora",
+        "regional-condition",
+        "refiner",
+        "highres-fix",
+        "generate-settings-static-left"
+      ]
+    },
+    "system-settings",
+    {
+      "type": "tab-host",
+      "active": "model-settings",
+      "titles": {},
+      "pages": [
+        "model-settings",
+        "gallery-thumb",
+        "jsonlist",
+        "image-infobox",
+        "controlnet",
+        "adetailer"
+      ],
+      "folded": true
+    }
+  ],
+  "right": [
+    "generate-settings-static-right",
+    "ai-prompt",
+    "queue"
+  ],
+  "full": [
+    "character",
+    "gallery-main",
+    "bounding"
+  ],
+  "fullMaxHeight": 914,
+  "galleryHeight": 865,
+  "buttonOverlayMinimized": true,
+  "collapsed": {
+    "image-infobox": false,
+    "gallery-main": false,
+    "gallery-thumb": false,
+    "highres-fix": false,
+    "refiner": false,
+    "controlnet": false,
+    "model-settings": false,
+    "add-lora": false,
+    "system-settings": true,
+    "regional-condition": false,
+    "bounding": false,
+    "jsonlist": false,
+    "adetailer": false,
+    "queue": false,
+    "ai-prompt": true
+  }
+}

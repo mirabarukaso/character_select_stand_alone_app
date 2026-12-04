@@ -27,6 +27,27 @@ export function groupToShell(group) {
     return 'special';
 }
 
+export function decorateSuggestionCategories(root) {
+    if (!root?.querySelectorAll) {
+        return;
+    }
+    const language = globalThis.globalSettings?.language;
+    const L = globalThis.cachedFiles?.language?.[language] || {};
+    for (const el of root.querySelectorAll('.tag-suggest-cat')) {
+        const group = Number(el.getAttribute('data-group'));
+        const colorKey = Number.isFinite(group) ? groupToColorKey(group) : 'special';
+        const shell = Number.isFinite(group) ? groupToShell(group) : null;
+        const label = group === WILDCARD_GROUP
+            ? (L.tag_suggest_wildcard || 'Wildcard')
+            : (L[`prompt_tag_color_${colorKey}`] || colorKey);
+        el.textContent = label;
+        el.classList.add(`color-${colorKey || 'special'}`);
+        if (shell) {
+            el.classList.add(`shell-${shell}`);
+        }
+    }
+}
+
 export function groupToColorKey(group) {
     switch (Number(group)) {
         case 0:

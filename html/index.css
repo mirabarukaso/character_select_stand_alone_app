@@ -19,9 +19,13 @@ html, body {
 #top-header{
     display: grid; 
     grid-template-columns: minmax(0, calc(25% + 32px)) minmax(0, calc(50% - 32px)) minmax(0, 25%);
-
+    align-items: center;
     flex: 0 0 auto;
     width: 100%;
+    height: 32px;
+    margin-top: 4px;
+    min-height: 32px;
+    max-height: 32px;
     box-sizing: border-box;
 }
 
@@ -43,14 +47,14 @@ html, body {
     align-items: center;
 }
 
-.settings-save, .settings-delete,.model-select,
+.settings-save, .settings-delete, .settings-select, .model-select, .model-refresh, .model-type,
 .global-refresh, .global-settings-right-to-left, .global-settings-language, .global-settings-themes,
 .global-settings-ui-layout {
-    margin-top: 8px;
-    margin-bottom: 8px;
+    margin-top: 0;
+    margin-bottom: 0;
     margin-left: 12px;
     margin-right: 12px;
-    align-items: self-end;
+    align-items: center;
 }
 
 #full-body {
@@ -91,7 +95,7 @@ html, body {
     align-self: stretch;
     min-width: 0;
     min-height: 0;
-    max-height: calc(872px + 42px + 42px);
+    max-height: calc(872px + 42px);
     overflow-x: hidden;
     overflow-y: auto;
     margin-left: 10px;
@@ -105,6 +109,24 @@ html, body {
     top: 0;
     z-index: 6;
     background: inherit;
+}
+
+#full-width > .layout-character-host.is-slot-collapsed {
+    position: static;
+    height: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: auto;
+}
+
+.layout-character-host.is-slot-collapsed .dropdown-character,
+.layout-character-host.is-slot-collapsed .dropdown-character-regional {
+    display: none;
 }
 
 #full-width:empty {
@@ -178,6 +200,12 @@ body.layout-is-resizing-full * {
     width: 100%;
     max-width: 100%;
     box-sizing: border-box;
+}
+
+/* Match split columns: #left/#right margin-top (6px) + panel margin-top (6px). */
+#full-width > .gallery-main-container:first-child,
+#full-width > .layout-character-host.is-slot-collapsed + .gallery-main-container {
+    margin-top: 12px;
 }
 
 .layout-tab-host,

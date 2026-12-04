@@ -23,6 +23,7 @@ import {
     resolveRandomViewTag,
 } from './prompt/viewTags.js';
 import { serializePromptTextFast } from './prompt/promptSerialize.js';
+import { ocSlotRawPrompt } from './prompt/characterSlots.js';
 import { getPromptTextColor } from './prompt/promptTagMode.js';
 import {
     joinPromptBox,
@@ -175,7 +176,6 @@ function fnv1aHash(text) {
 
 export function hashHiresSubmit(seed) {
     const regional = Boolean(globalThis.globalSettings?.regional_condition);
-    const characterList = regional ? globalThis.characterListRegional : globalThis.characterList;
     const snapshot = {
         seed,
         regional,
@@ -193,10 +193,8 @@ export function hashHiresSubmit(seed) {
         positive: readComponentValue(globalThis.prompt?.positive),
         positiveRight: readComponentValue(globalThis.prompt?.positive_right),
         negative: readComponentValue(globalThis.prompt?.negative),
-        characters: typeof characterList?.getKey === 'function' ? characterList.getKey() : [],
-        characterWeights: [0, 1, 2, 3].map((index) => (
-            typeof characterList?.getTextValue === 'function' ? characterList.getTextValue(index) : ''
-        )),
+        characters: globalThis.characterSlots?.activeSlots?.() || [],
+        characterWeights: (globalThis.characterSlots?.activeSlots?.() || []).map((slot) => slot.weight),
         views: typeof globalThis.viewTagBar?.getItems === 'function'
             ? globalThis.viewTagBar.getItems()
             : (globalThis.globalSettings?.view_tag_items || []),
@@ -265,94 +263,74 @@ export function getViewTags(seed) {
     return parts.length ? `${parts.join(', ')}, ` : '';
 }
 
-async function createCharacters(index, seeds) {
-    const FILES = globalThis.cachedFiles;
-    const character = globalThis.characterList.getKey()[index];
-    const isValueOnly = globalThis.characterList.isValueOnly();
-    const seed = seeds[index];
-
-    if (character.toLowerCase() === 'none') {
-        return { tag: '', tag_assist: '', thumb: null, info: '', neg_tags: '' };
-    }
-
-    const isOriginalCharacter = index === 3;
-    const { tag, thumb, info, weight, name } = isOriginalCharacter
-        ? handleOriginalCharacter(character, seed, isValueOnly, index, FILES)
-        : await handleStandardCharacter(character, seed, isValueOnly, index, FILES);
-
-    const { tag: parsedTag, neg_tags } = splitTagNegativePrompt(tag);
-
-    const tagAssist = getTagAssist(parsedTag, globalThis.generate.tag_assist.getValue(), FILES, index, info);
-    if (tagAssist.tas !== '')
-        tagAssist.tas = `${tagAssist.tas}, `;
-    return {
-        tag: isOriginalCharacter ? parsedTag : parsedTag.replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`),
-        tag_assist: isOriginalCharacter? '' : tagAssist.tas,
-        thumb,
-        info: tagAssist.info,
-        weight: weight,
-        characterName:name,
-        neg_tags: neg_tags
-    };
+function emptyCharacterResult(weight = 1) {
+    return { tag: '', tag_assist: '', thumb: null, info: '', weight, characterName: '', neg_tags: '', isOc: false };
 }
 
-async function handleStandardCharacter(character, seed, isValueOnly, index, FILES) {
-    let tag, thumb, info, name;
-    const randomMode = characterRandomMode(character);
-    if (randomMode) {
-        const picked = pickRandomCharacterEntry(FILES.characterListArray, seed, randomMode);
+// eslint-disable-next-line sonarjs/cognitive-complexity
+export async function resolveCharacterSlot(slot, index, seed, side) {
+    const FILES = globalThis.cachedFiles || {};
+    const isValueOnly = globalThis.globalSettings?.language === 'en-US';
+    if (!slot?.type || slot.enabled === false) {
+        return emptyCharacterResult();
+    }
+    const weight = Number.isFinite(Number(slot.weight)) ? Number(slot.weight) : 1;
+    const isOc = slot.type === 'oc' || slot.type === 'random_oc_all' || slot.type === 'random_oc_fav';
+    let tag = '';
+    let thumb = null;
+    let info = '';
+    let name = '';
+
+    if (slot.type === 'random_all' || slot.type === 'random_fav') {
+        const mode = slot.type === 'random_fav' ? 'fav' : 'all';
+        const picked = pickRandomCharacterEntry(FILES.characterListArray, seed, mode);
         if (!picked) {
-            console.warn('[handleStandardCharacter] No favorite characters to randomize');
-            return { tag: '', thumb: null, info: '', weight: globalThis.characterList.getTextValue(index), name: '' };
+            console.warn('[resolveCharacterSlot] No characters to randomize');
+            return emptyCharacterResult(weight);
         }
         tag = picked[1];
         thumb = await decodeThumb(picked[0]);
-        info = formatCharacterInfo(index, isValueOnly, {
-        key: picked[0],
-        value: picked[1]
-        });
-        if(globalThis.globalSettings.language === 'en-US')
-            name = picked[1];
-        else
-            name = picked[0];
-    } else {
-        tag = FILES.characterList[character];
-        thumb = await decodeThumb(character);
-        info = formatCharacterInfo(index, isValueOnly, {
-        key: character,
-        value: globalThis.characterList.getValue()[index]
-        });
-        if(globalThis.globalSettings.language === 'en-US')
-            name = tag;
-        else
-            name = character;
-    }
-    const weight = globalThis.characterList.getTextValue(index);
-    return { tag, thumb, info, weight, name };
-}
-
-function handleOriginalCharacter(character, seed, isValueOnly, index, FILES) {
-    let tag, info, name;
-    const randomMode = characterRandomMode(character);
-    if (randomMode) {
-        const picked = pickRandomCharacterEntry(FILES.ocListArray, seed, randomMode);
+        info = formatCharacterInfo(index, isValueOnly, { key: picked[0], value: picked[1] });
+        name = isValueOnly ? picked[1] : picked[0];
+    } else if (slot.type === 'random_oc_all' || slot.type === 'random_oc_fav') {
+        const mode = slot.type === 'random_oc_fav' ? 'fav' : 'all';
+        const picked = pickRandomOcEntry(seed, mode);
         if (!picked) {
-            console.warn('[handleOriginalCharacter] No favorite characters to randomize');
-            return { tag: '', thumb: null, info: '', weight: globalThis.characterList.getTextValue(index), name: '' };
+            console.warn('[resolveCharacterSlot] No OC to randomize');
+            return emptyCharacterResult(weight);
         }
         tag = picked[1];
-        info = formatOriginalCharacterInfo({
-        key: picked[0],
-        value: picked[1]
-        });
+        info = formatOriginalCharacterInfo({ key: picked[0], value: tag }, isValueOnly);
         name = picked[0];
+    } else if (isOc) {
+        tag = ocSlotRawPrompt(slot, side);
+        info = formatOriginalCharacterInfo({ key: slot.key, value: tag }, isValueOnly);
+        name = slot.key;
     } else {
-        tag = FILES.ocList[character];
-        info = formatOriginalCharacterInfo({ key: character, value: tag }, isValueOnly);
-        name = character;
+        tag = FILES.characterList?.[slot.key] || '';
+        thumb = await decodeThumb(slot.key);
+        info = formatCharacterInfo(index, isValueOnly, { key: slot.key, value: tag });
+        name = isValueOnly ? (tag || slot.key) : slot.key;
     }
-    const weight = globalThis.characterList.getTextValue(index);
-    return { tag, thumb: null, info, weight, name };
+
+    const { tag: parsedTag, neg_tags } = splitTagNegativePrompt(String(tag || ''));
+    const tagAssist = isOc
+        ? { tas: '', info }
+        : getTagAssist(parsedTag, globalThis.generate?.tag_assist?.getValue?.(), FILES, index, info);
+    const tas = tagAssist.tas ? `${tagAssist.tas}, ` : '';
+    const finalTag = isOc
+        ? parsedTag
+        : parsedTag.replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`);
+    return {
+        tag: finalTag,
+        tag_assist: isOc ? '' : tas,
+        thumb,
+        info: tagAssist.info,
+        weight,
+        characterName: name,
+        neg_tags,
+        isOc,
+    };
 }
 
 export function getRandomIndex(seed, listLength) {
@@ -383,6 +361,19 @@ function favoriteNameSet() {
         }
     }
     return names;
+}
+
+export function pickRandomOcEntry(seed, mode) {
+    const entries = Object.entries(globalThis.cachedFiles?.ocList || {});
+    let pool = entries;
+    if (mode === 'fav') {
+        const favorites = favoriteNameSet();
+        pool = entries.filter(([name]) => favorites.has(String(name ?? '').trim().toLowerCase()));
+    }
+    if (pool.length === 0) {
+        return null;
+    }
+    return pool[getRandomIndex(seed, pool.length)];
 }
 
 export function pickRandomCharacterEntry(entries, seed, mode) {
@@ -501,17 +492,18 @@ async function getCharacters(seedOverride = null) {
     let negativeTags = '';
     let character_name_for_image_prefix = '';
 
-    const characterSlots = await Promise.all([0, 1, 2, 3].map((index) => createCharacters(index, seeds)));
-    for(let index=0; index < characterSlots.length; index++) {
-        let {tag, tag_assist, thumb, info, weight, characterName, neg_tags} = characterSlots[index];
+    const selected = globalThis.characterSlots?.getNormal?.() || [];
+    const characterSlots = await Promise.all(selected.map((slot, index) => resolveCharacterSlot(slot, index, seeds[index] ?? seeds[0], 'normal')));
+    for (const slot of characterSlots) {
+        let {tag, tag_assist, thumb, info, weight, characterName, neg_tags, isOc} = slot;
         let seperate = ', ';
         // Should not happen
-        if(tag.startsWith('✨ ')) {            
-            tag = tag.replace('✨ ', '');
+        if(tag.startsWith('✨')) {            
+            tag = tag.replace('✨', '');
             console.log('remove fav mark ✨ for', tag);
         }
 
-        if (index === 3) {            
+        if (isOc) {            
             if(tag.endsWith('.')) {
                 seperate = ' ';
             } else if (tag.endsWith('\n')) {
@@ -626,57 +618,55 @@ function getPrompts(characters, views, ai='', apiInterface = 'None', loop=-1, se
 }
 
 // eslint-disable-next-line sonarjs/cognitive-complexity
-function previewCharacterBlock(list, indexes, ocIndexes) {
+function previewSlots(slots, side) {
     const files = globalThis.cachedFiles;
-    if (!list?.getKey || !files?.characterList) return '';
+    if (!files?.characterList) return '';
     const useAssist = Boolean(globalThis.generate?.tag_assist?.getValue?.());
     let character = '';
-    const keys = list.getKey();
-    for (const index of indexes) {
-        const key = keys[index];
-        if (!key || String(key).toLowerCase() === 'none' || characterRandomMode(key)) continue;
-        const weight = list.getTextValue(index);
-        if (ocIndexes.has(index)) {
-            const raw = String(files.ocList?.[key] || '');
+    for (const [index, slot] of (slots || []).entries()) {
+        if (!slot || slot.enabled === false || slot.type === 'random_all' || slot.type === 'random_fav' || slot.type === 'random_oc_all' || slot.type === 'random_oc_fav') continue;
+        const weight = slot.weight ?? 1;
+        if (slot.type === 'oc') {
+            const raw = ocSlotRawPrompt(slot, side);
             const { tag } = splitTagNegativePrompt(raw);
             let seperate = ', ';
             if (tag.endsWith('.')) seperate = ' ';
             else if (tag.endsWith('\n')) seperate = '';
             character = packWeight(character, tag, weight, seperate);
         } else {
-            const raw = String(files.characterList?.[key] || '');
+            const raw = String(files.characterList?.[slot.key] || '');
             const { tag: parsed } = splitTagNegativePrompt(raw);
             const tag = parsed.replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`);
             let seperate = ', ';
             if (tag.endsWith(',')) seperate = ' ';
             character = packWeight(character, tag, weight, seperate);
             const assist = getTagAssist(parsed, useAssist, files, index, '');
-            if (assist.tas) character += assist.tas;
+            if (assist.tas) character += `${assist.tas}, `;
         }
     }
     return character;
 }
 
 function previewCharacterTags() {
-    return previewCharacterBlock(globalThis.characterList, [0, 1, 2, 3], new Set([3]));
+    return previewSlots(globalThis.characterSlots?.getNormal?.() || [], 'normal');
 }
 
 export function previewRegionalCharacters() {
+    const regional = globalThis.characterSlots?.getRegional?.() || { left: [], right: [] };
     return {
-        left: previewCharacterBlock(globalThis.characterListRegional, [0, 2], new Set([2])),
-        right: previewCharacterBlock(globalThis.characterListRegional, [1, 3], new Set([3]))
+        left: previewSlots(regional.left, 'left'),
+        right: previewSlots(regional.right, 'right'),
     };
 }
 
 // null means the slot is a random entry and was not rolled.
-export function readFixedCharacterTag(list, index, ocIndexes) {
+export function readFixedSlotTag(slot, side) {
+    if (!slot || slot.enabled === false) return '';
+    if (slot.type === 'random_all' || slot.type === 'random_fav' || slot.type === 'random_oc_all' || slot.type === 'random_oc_fav') return null;
     const files = globalThis.cachedFiles;
-    const key = list?.getKey?.()?.[index];
-    if (!key || String(key).toLowerCase() === 'none') return '';
-    if (characterRandomMode(key)) return null;
-    const raw = ocIndexes?.has?.(index)
-        ? String(files?.ocList?.[key] || '')
-        : String(files?.characterList?.[key] || '');
+    const raw = slot.type === 'oc'
+        ? ocSlotRawPrompt(slot, side)
+        : String(files?.characterList?.[slot.key] || '');
     return splitTagNegativePrompt(raw).tag;
 }
 

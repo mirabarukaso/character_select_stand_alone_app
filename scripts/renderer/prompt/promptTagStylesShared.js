@@ -8,6 +8,9 @@ export const PROMPT_TAG_COLOR_KEYS = [
     'species',
     'lore',
     'special',
+    'manual',
+    'char_list',
+    'oc_list',
 ];
 
 /** Five prompt textarea / chip text colors. */
@@ -33,6 +36,9 @@ export const DEFAULT_PROMPT_TAG_COLORS_DARK = Object.freeze({
     species: '#6cbc9e',
     lore: '#c4965e',
     special: '#a0a0a0',
+    manual: '#8aa0b8',
+    char_list: '#6aaed4',
+    oc_list: '#d4a24a',
 });
 
 /**
@@ -49,6 +55,9 @@ export const DEFAULT_PROMPT_TAG_COLORS_LIGHT = Object.freeze({
     species: '#1a7a5c',
     lore: '#8a5a1e',
     special: '#555555',
+    manual: '#3e5670',
+    char_list: '#1d6a9a',
+    oc_list: '#8a5a12',
 });
 
 /**

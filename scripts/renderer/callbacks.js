@@ -17,7 +17,7 @@ import { refreshTabLabelHints } from './uiLayoutTabs.js';
 import { DIFFUSION_DTYPE, FORGE_UNET_STORAGE_AUTOMATIC, SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } from '../types.js';
 import { FORGE_FP16_PLUGIN_URL, isFp16CastDtype, visibleDiffusionDtype, visibleForgeStorageDtype } from '../main/sageFp16Switch.js';
 import { cancelAutoRetry, isAutoRetryRunning } from './tools/autoRetry.js';
-import { characterDropdownWeights } from './prompt/viewTags.js';
+import { reconcileCharacterSlots } from './prompt/characterSlots.js';
 
 export async function callback_mySettingList(index, selectedValue) {    
     if(!globalThis.initialized)
@@ -41,6 +41,7 @@ export async function callback_mySettingList(index, selectedValue) {
         globalSettings = await globalThis.api.loadSettingFile(value);
     }    
     globalThis.globalSettings = structuredClone(globalSettings);
+    reconcileCharacterSlots(globalThis.globalSettings);
     if (inheritedAi) globalThis.aiPrompt?.applyInheritSnapshot?.(inheritedAi);
 
     doSwap(globalThis.globalSettings.rightToleft);    
@@ -335,43 +336,36 @@ export async function callback_api_interface(index, selectedValue){
     globalThis.generate.generate_hires?.syncFromGallery?.();
 }
 
-export async function callback_myCharacterList_updateThumb(){
-    if(globalThis.globalSettings.regional_condition) {
-        const L = globalThis.characterListRegional.getKey()[0];
-        const R = globalThis.characterListRegional.getKey()[1];
+let characterThumbEpoch = 0;
 
-        const iL = await decodeThumb(L);
-        const iR = await decodeThumb(R);
-        const imgData = [];
-
-        if (iR !== null) imgData.push(iR);
-        if (iL !== null) imgData.push(iL);                
-
-        globalThis.thumbGallery.update(imgData);
-
-        globalThis.globalSettings.character_left = L;
-        globalThis.globalSettings.character_right = R;
-    } else {
-        const c1 = globalThis.characterList.getKey()[0];
-        const c2 = globalThis.characterList.getKey()[1];
-        const c3 = globalThis.characterList.getKey()[2];
-
-        const i1 = await decodeThumb(c1);
-        const i2 = await decodeThumb(c2);
-        const i3 = await decodeThumb(c3);
-        const imgData = [];
-
-        if (i3 !== null) imgData.push(i3);
-        if (i2 !== null) imgData.push(i2);
-        if (i1 !== null) imgData.push(i1);
-
-        globalThis.thumbGallery.update(imgData);
-
-        globalThis.globalSettings.character1 = c1;
-        globalThis.globalSettings.character2 = c2;
-        globalThis.globalSettings.character3 = c3;
+export async function refreshCharacterThumbs() {
+    const gallery = globalThis.thumbGallery;
+    if (typeof gallery?.update !== 'function') {
+        return;
     }
-    globalThis.viewTagBar?.syncCharacters?.();
+    const epoch = ++characterThumbEpoch;
+    const slots = globalThis.characterSlots?.catalogSlotsInOrder?.() || [];
+    const imgData = [];
+    for (const slot of slots) {
+        const image = await decodeThumb(slot.key);
+        if (epoch !== characterThumbEpoch) {
+            return;
+        }
+        if (image) {
+            imgData.push(image);
+        }
+    }
+    if (epoch !== characterThumbEpoch) {
+        return;
+    }
+    gallery.update(imgData);
+}
+
+globalThis.refreshCharacterThumbs = refreshCharacterThumbs;
+
+export async function callback_myCharacterList_updateThumb(){
+    await refreshCharacterThumbs();
+    globalThis.characterChipBar?.refresh?.();
 }
 
 export async function callback_generate_start(runType='normal', dataPack=null){    
@@ -510,6 +504,7 @@ export function callback_regional_condition(trigger, dummy = false) {
     }
     syncBoundingWithRegional(trigger);
     globalThis.viewTagBar?.syncCharacters?.();
+    globalThis.characterChipBar?.refresh?.();
 }
 
 function syncBoundingWithRegional(regionalOn) {
@@ -689,27 +684,12 @@ async function update_thumb_select(value) {
     const LANG = FILES.language[SETTINGS.language];
     globalThis.cachedFiles.characterListArray = Object.entries(FILES.characterList);    
 
-    // Character and OC List
     globalThis.characterList = myCharacterList('dropdown-character', FILES.characterList, FILES.ocList);
     globalThis.characterListRegional = myRegionalCharacterList('dropdown-character-regional', FILES.characterList, FILES.ocList);
-        
-    // Character List
     setDropdownLanguage('dropdown-character', [LANG.character1, LANG.character2, LANG.character3, LANG.original_character]);
-    globalThis.characterList.setValueOnly(globalThis.globalSettings.language === 'en-US');
-    globalThis.characterList.updateDefaults(SETTINGS.character1, SETTINGS.character2, SETTINGS.character3, 'None');
-    {
-        const weights = characterDropdownWeights(SETTINGS.weights4dropdownlist);
-        globalThis.characterList.setTextValue(0, weights[0]);
-        globalThis.characterList.setTextValue(1, weights[1]);
-        globalThis.characterList.setTextValue(2, weights[2]);
-
-        // Regional Condition
-        setDropdownLanguage('dropdown-character-regional', [LANG.regional_character_left, LANG.regional_character_right, LANG.regional_origina_character_left, LANG.regional_origina_character_right]);
-        globalThis.characterListRegional.setValueOnly(globalThis.globalSettings.language === 'en-US');
-        globalThis.characterListRegional.updateDefaults(SETTINGS.character_left, SETTINGS.character_right, 'None', 'None');
-        globalThis.characterListRegional.setTextValue(0, weights[3]);
-        globalThis.characterListRegional.setTextValue(1, weights[4]);
-    }
+    setDropdownLanguage('dropdown-character-regional', [LANG.regional_character_left, LANG.regional_character_right, LANG.regional_origina_character_left, LANG.regional_origina_character_right]);
+    globalThis.characterChipBar?.refresh?.();
+    void refreshCharacterThumbs();
 
     console.log('Thumbnail files loaded successfully.', FILES.characterListArray.length, 'characters available.');
 }

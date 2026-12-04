@@ -121,6 +121,8 @@ contextBridge.exposeInMainWorld('api', {
   getCachedFiles: async () => ipcRenderer.invoke('get-cached-files'),
   getViewTagsUser: async () => ipcRenderer.invoke('get-view-tags-user'),
   saveViewTagsUser: async (payload) => ipcRenderer.invoke('save-view-tags-user', payload),
+  getOcUser: async () => ipcRenderer.invoke('get-oc-user'),
+  saveOcUser: async (payload) => ipcRenderer.invoke('save-oc-user', payload),
   getPromptTagStyles: async () => ipcRenderer.invoke('get-prompt-tag-styles'),
   savePromptTagStyles: async (payload) => ipcRenderer.invoke('save-prompt-tag-styles', payload),
   updateCachedCharacterThumb: async (thumbSelect) => ipcRenderer.invoke('update-cached-character-thumb', thumbSelect),
@@ -141,7 +143,7 @@ contextBridge.exposeInMainWorld('api', {
   getONNXList: async (args) => ipcRenderer.invoke('get-onnx-list', args),
   // Tag Auto Complete
   tagReload: async () => ipcRenderer.invoke('tag-reload'),
-  tagGet: async (text) => ipcRenderer.invoke('tag-get-suggestions', text),
+  tagGet: async (text, showTranslation = true) => ipcRenderer.invoke('tag-get-suggestions', text, showTranslation),
   tagLookup: async (text) => ipcRenderer.invoke('tag-lookup', text),
   // AI
   remoteAI: async (options) => ipcRenderer.invoke('request-ai-remote', options),

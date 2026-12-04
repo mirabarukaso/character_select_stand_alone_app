@@ -1,9 +1,8 @@
-import { decodeThumb } from './customThumbGallery.js';
-import { generateRandomSeed, resolveGenerateSeed, getTagAssist, getLoRAs, replaceWildcardsAsync, characterRandomMode, pickRandomCharacterEntry, formatCharacterInfo, formatOriginalCharacterInfo,
+import { generateRandomSeed, resolveGenerateSeed, getLoRAs, replaceWildcardsAsync,
     getViewTags, createHiFix, formatQueueJobSeed, createRefiner, extractHostPort, checkVpred, extractAPISecure,
     createControlNet, createADetailer, toggleQueueColor, startQueue, previewRegionalCharacters,
     updateADetailerModelList, getImageSavePrefix, readSkipLayer,
-    getPreviewSeed, getPreviewThemeColors, appendPreviewMetaInfo } from './generate.js';
+    getPreviewSeed, getPreviewThemeColors, appendPreviewMetaInfo, resolveCharacterSlot } from './generate.js';
 import { processRandomString } from './tools/nestedBraceParsing.js';
 import { sendWebSocketMessage } from '../webserver/front/wsRequest.js';
 import { filterPrompts } from './prompt/promptFilter.js';
@@ -269,111 +268,6 @@ export async function composeRegionalFullPromptPreview() {
     }
 }
 
-async function createCharacters(index, seeds) {
-    const FILES = globalThis.cachedFiles;
-    const character = globalThis.characterListRegional.getKey()[index];
-    const isValueOnly = globalThis.characterListRegional.isValueOnly();
-    const seed = seeds[index];
-
-    if (character.toLowerCase() === 'none') {
-        return { tag: '', tag_assist: '', thumb: null, info: '', neg_tags: '' };
-    }
-
-    const isOriginalCharacter = (index === 3 || index === 2);
-    const { tag, thumb, info, weight, name } = isOriginalCharacter
-        ? handleOriginalCharacter(character, seed, isValueOnly, index, FILES)
-        : await handleStandardCharacter(character, seed, isValueOnly, index, FILES);
-
-    const { tag: parsedTag, neg_tags } = splitTagNegativePrompt(tag);
-    const tagAssist = getTagAssist(parsedTag, globalThis.generate.tag_assist.getValue(), FILES, index, info);
-    if (tagAssist.tas !== '')
-        tagAssist.tas = `${tagAssist.tas}, `;
-
-    const finalTag = isOriginalCharacter ? `${parsedTag}` : parsedTag.replaceAll('\\', '\\\\').replaceAll('(', String.raw`\(`).replaceAll(')', String.raw`\)`);
-    return {
-        tag: finalTag,
-        tag_assist: tagAssist.tas,
-        thumb,
-        info: tagAssist.info,
-        weight: weight,
-        characterName:name,
-        neg_tags
-    };
-}
-
-async function handleStandardCharacter(character, seed, isValueOnly, index, FILES) {
-    let tag, thumb, info, name;
-    const randomMode = characterRandomMode(character);
-    if (randomMode) {
-        const picked = pickRandomCharacterEntry(FILES.characterListArray, seed, randomMode);
-        if (!picked) {
-            console.warn('[handleStandardCharacter] No favorite characters to randomize');
-            return { tag: '', thumb: null, info: '', weight: globalThis.characterListRegional.getTextValue(index), name: '' };
-        }
-        tag = picked[1];
-        thumb = await decodeThumb(picked[0]);
-        info = formatCharacterInfo(index, isValueOnly, {
-        key: picked[0],
-        value: picked[1]
-        });
-        if(globalThis.globalSettings.language === 'en-US')
-            name = picked[1];
-        else
-            name = picked[0];
-    } else {
-        tag = FILES.characterList[character];
-        thumb = await decodeThumb(character);
-        info = formatCharacterInfo(index, isValueOnly, {
-        key: character,
-        value: globalThis.characterListRegional.getValue()[index]
-        });
-        if(globalThis.globalSettings.language === 'en-US')
-            name = tag;
-        else
-            name = character;   
-    }
-    const weight = globalThis.characterListRegional.getTextValue(index);
-    return { tag, thumb, info, weight, name };
-}
-
-function handleOriginalCharacter(character, seed, isValueOnly, index, FILES) {
-    let tag, info, name;
-    const randomMode = characterRandomMode(character);
-    if (randomMode) {
-        const picked = pickRandomCharacterEntry(FILES.ocListArray, seed, randomMode);
-        if (!picked) {
-            console.warn('[handleOriginalCharacter] No favorite characters to randomize');
-            return { tag: '', thumb: null, info: '', weight: globalThis.characterListRegional.getTextValue(index), name: '' };
-        }
-        tag = picked[1];
-        info = formatOriginalCharacterInfo({
-        key: picked[0],
-        value: picked[1]
-        });
-        name = picked[0];
-    } else {
-        tag = FILES.ocList[character];
-        info = formatOriginalCharacterInfo({ key: character, value: tag }, isValueOnly);
-        name = character;
-    }
-    const weight = globalThis.characterListRegional.getTextValue(index);
-    return { tag, thumb: null, info, weight, name };
-}
-
-function splitTagNegativePrompt(tag = '') {
-    const marker = '___NEGATIVE_PROMPT___:';
-    const lowerTag = tag.toLowerCase();
-    const markerIndex = lowerTag.indexOf(marker.toLowerCase());
-
-    if (markerIndex === -1) {
-        return { tag, neg_tags: '' };
-    }
-
-    const positiveTag = tag.slice(0, markerIndex);
-    const neg_tags = tag.slice(markerIndex + marker.length).trim();
-    return { tag: positiveTag, neg_tags };
-}
-
 function parseCharacter(weight, tag){
     if(weight === 1){
         return (tag === '')?'':`${tag}, `;
@@ -395,28 +289,38 @@ async function getCharacters(seedOverride = null){
     let negativeTags = '';
     let character_name_for_image_prefix = '';
 
-    const characterSlots = await Promise.all([0, 1, 2, 3].map((index) => createCharacters(index, seeds)));
-    for(let index=0; index < characterSlots.length; index++) {
-        let {tag, tag_assist, thumb, info, weight, characterName, neg_tags} = characterSlots[index];
+    const regionalSlots = globalThis.characterSlots?.getRegional?.() || { left: [], right: [] };
+    const leftResolved = await Promise.all((regionalSlots.left || []).map((slot, index) => (
+        resolveCharacterSlot(slot, index, seeds[index] ?? seeds[0], 'left')
+    )));
+    const rightResolved = await Promise.all((regionalSlots.right || []).map((slot, index) => (
+        resolveCharacterSlot(slot, index, seeds[index + 2] ?? seeds[0], 'right')
+    )));
+    const packed = [
+        ...leftResolved.map((entry) => ({ ...entry, side: 'left' })),
+        ...rightResolved.map((entry) => ({ ...entry, side: 'right' })),
+    ];
+    for (const entry of packed) {
+        let {tag, tag_assist, thumb, info, weight, characterName, neg_tags, side} = entry;
         // Should not happen
-        if(tag.startsWith('✨ ')) {            
-            tag = tag.replace('✨ ', '');
+        if(tag.startsWith('✨')) {            
+            tag = tag.replace('✨', '');
             console.log('remove fav mark ✨ for', tag);
         }
 
-        if (index === 0 || index === 2){
+        if (side === 'left'){
             character_left += parseCharacter(weight, tag);
             character_left += tag_assist;
 
             if (thumb) {            
-                thumbImages.unshift(thumb);
+                thumbImages.push(thumb);
             }            
         } else {
             character_right += parseCharacter(weight, tag);
             character_right += tag_assist;
 
             if (thumb) {            
-                thumbImages.unshift(thumb);
+                thumbImages.push(thumb);
             }     
         }
 
@@ -615,8 +519,6 @@ export async function generateRegionalImage(dataPack){
         const landscape = globalThis.generate.landscape.getValue();
         const width = landscape?globalThis.generate.height.getValue():globalThis.generate.width.getValue();
         const height = landscape?globalThis.generate.width.getValue():globalThis.generate.height.getValue();
-        const swap = globalThis.regional.swap.getValue();
-
         const vae = globalThis.dropdownList.vae_sdxl.getValue();
         let vae_override = globalThis.dropdownList.vae_sdxl_override.getValue();
         if(vae_override && vae !== 'None'){
@@ -653,8 +555,8 @@ export async function generateRegionalImage(dataPack){
 
             model: globalThis.dropdownList.model.getValue(),
             vpred: checkVpred(),
-            positive_left: swap?createPromptResult.positivePromptRight:createPromptResult.positivePromptLeft,
-            positive_right: swap?createPromptResult.positivePromptLeft:createPromptResult.positivePromptRight,
+            positive_left: createPromptResult.positivePromptLeft,
+            positive_right: createPromptResult.positivePromptRight,
             negative: createPromptResult.negativePrompt,
             width: width,
             height: height,

@@ -66,6 +66,11 @@
     --switch-off-dot: #cfd4d8;
     --switch-on-dot: #fff;
     --thumb-ring: #555;
+    --fav-mark: #b08948;
+    --fav-text: #e6d3a3;
+    --fav-row: rgba(176, 137, 72, 0.22);
+    --fav-row-hover: rgba(176, 137, 72, 0.36);
+    --menu-hover: rgba(255, 255, 255, 0.1);
     --overlay: rgba(17, 17, 17, 0.8);
     --overlay-solid: rgba(17, 17, 17, 0.9);
     --scrim: rgba(0, 0, 0, 0.9);
@@ -185,6 +190,11 @@
     --switch-off-dot: #8f8579;
     --switch-on-dot: #5b4437;
     --thumb-ring: #b7aa96;
+    --fav-mark: #8a6420;
+    --fav-text: #6d5018;
+    --fav-row: rgba(138, 100, 32, 0.16);
+    --fav-row-hover: rgba(138, 100, 32, 0.28);
+    --menu-hover: rgba(80, 50, 20, 0.08);
     --overlay: rgba(245, 242, 230, 0.8);
     --overlay-solid: rgba(245, 242, 230, 0.9);
     --scrim: rgba(245, 242, 230, 0.9);

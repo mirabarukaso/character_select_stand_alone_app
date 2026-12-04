@@ -6,24 +6,30 @@ import { getWildcardsList } from '../wildCards.js';
 const CAT = '[TagAutoCompleteBackend]';
 const appPath = app.isPackaged ? path.join(path.dirname(app.getPath('exe')), 'resources', 'app') : app.getAppPath();
 
-const groupNames = {
-    // Danbooru groups
-    0: '[G]',           // General
-    1: '[A]',           // Artist
-    3: '[©]',           // Copyright
-    4: '[C]',           // Character
-    5: '[M]',           // Meta
-    // E621 groups (0+7)
-    7: '&lt;G&gt;',     // General
-    8: '&lt;A&gt;',     // Artist
-    9: '&lt;N&gt;',     // Contributor
-    10: '&lt;©&gt;',    // Copyright
-    11: '&lt;C&gt;',    // Character
-    12: '&lt;S&gt;',    // Species
-    14: '&lt;M&gt;',    // Meta
-    15: '&lt;L&gt;',    // Lore
-    // SAA
-    255: 'Wildcards',   // Wildcards
+function groupMarker(group) {
+    const id = Number.isFinite(Number(group)) ? Number(group) : -1;
+    return `<span class="tag-suggest-cat" data-group="${id}"></span>`;
+}
+
+function isCjkText(text) {
+    const value = String(text || '');
+    const cjk = value.match(/[\u3400-\u9fff\uf900-\ufaff]/g);
+    if (!cjk) {
+        return false;
+    }
+    const letters = value.replaceAll(/\s+/g, '');
+    return cjk.join('').length >= Math.max(1, Math.ceil(letters.length * 0.35));
+}
+
+function aliasTextForDisplay(raw, showTranslation) {
+    const parts = String(raw || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+    const visible = showTranslation === false
+        ? parts.filter((part) => !isCjkText(part))
+        : parts;
+    return visible.join(', ');
 }
 
 class PromptManager {
@@ -420,7 +426,7 @@ class PromptManager {
     }
 
     // eslint-disable-next-line sonarjs/cognitive-complexity
-    updateSuggestions(text) {
+    updateSuggestions(text, showTranslation = true) {
         if (!this.dataLoaded) {
             console.log(CAT, `No data loaded. Returning empty dataset.`);
             return [];
@@ -479,14 +485,15 @@ class PromptManager {
             }
 
             const group = Number.parseInt(match.group);
-            const groupName = groupNames[group] || 'Unknown';
+            const groupName = groupMarker(group);
 
             let key = "";
+            const aliasText = aliasTextForDisplay(displayAlias, showTranslation);
             if(group === 255) { //wildcards
                 key = `<b>${match.prompt}</b> | ${groupName}`;
             } else {
-                key = displayAlias
-                    ? `<b>${match.prompt}</b>: (${displayAlias}) (${match.heat}) ${groupName}`
+                key = aliasText
+                    ? `<b>${match.prompt}</b>: (${aliasText}) (${match.heat}) ${groupName}`
                     : `<b>${match.prompt}</b> (${match.heat}) ${groupName}`;
             }
             items.push([key]);
@@ -520,8 +527,8 @@ async function setupTagAutoCompleteBackend(){
             return await tagReload();
         });
 
-        ipcMain.handle('tag-get-suggestions', async (event, text) => {            
-            return tagGet(text);
+        ipcMain.handle('tag-get-suggestions', async (event, text, showTranslation = true) => {
+            return tagGet(text, showTranslation);
         });
 
         ipcMain.handle('tag-lookup', async (event, text) => {
@@ -544,8 +551,8 @@ async function tagReload(){
     return tagBackend.dataLoaded;
 }
 
-function tagGet(text) {
-    return tagBackend.updateSuggestions(text);
+function tagGet(text, showTranslation = true) {
+    return tagBackend.updateSuggestions(text, showTranslation !== false);
 }
 
 function tagLookup(text) {

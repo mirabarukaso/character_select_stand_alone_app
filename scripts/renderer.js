@@ -12,16 +12,19 @@ import { normalizePromptPinnedTags } from './renderer/prompt/promptPinnedTags.js
 import { setupButtonOverlay, customCommonOverlay } from './renderer/customOverlay.js';
 import { myCharacterList, myRegionalCharacterList, myLanguageList, mySimpleList } from './renderer/components/myDropdown.js';
 import { setupViewTagBar } from './renderer/components/myViewTagBar.js';
+import { setupCharacterChipBar } from './renderer/components/characterChipBar.js';
+import { installCharacterSlotStore } from './renderer/prompt/characterSlots.js';
+import { applyOcCatalog } from './renderer/prompt/ocUser.js';
 import { callback_mySettingList, callback_api_model_select, callback_api_model_type, callback_api_interface, callback_forge_fp16_switch, notifySageFp16Cast, 
     callback_generate_start, callback_generate_skip, callback_generate_skip_current, callback_generate_cancel,
-    callback_regional_condition, callback_controlnet, callback_adetailer, callback_queue_autostart,
+    callback_regional_condition, callback_controlnet, callback_adetailer, callback_queue_autostart, refreshCharacterThumbs,
     callback_thumb_select, callback_ptompt_textbox_autoresize, callback_ptompt_textbox_alias_convert, callback_ptompt_textbox_fontsize
  } from './renderer/callbacks.js';
 import { setupSlider } from './renderer/components/mySlider.js';
 import { setupCheckbox } from './renderer/components/myCheckbox.js';
 import { setupButtons, setupSplitButton, createSplitMenuApi, toggleButtons, showCancelButtons } from './renderer/components/myButtons.js';
 import { setupCollapsed, setupSaveSettingsToggle, setupDeleteSettingsToggle, setupModelReloadToggle, 
-    setupFuctionKeys, setupSwapToggle, reloadFiles, doSwap, createFavoriteHotkeyControls } from './renderer/components/myCollapsed.js';
+    setupFuctionKeys, setupSwapToggle, reloadFiles, doSwap } from './renderer/components/myCollapsed.js';
 import { setupTextbox, setupInfoBox } from './renderer/components/myTextbox.js';
 import { setupFullPromptPreview } from './renderer/prompt/fullPromptPreview.js';
 import { setupAspectRatioLock } from './renderer/aspectRatioLock.js';
@@ -471,8 +474,6 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
         }, async () => {
             await copyBackendLog();
         }),
-        ...createFavoriteHotkeyControls(),
-
         queueAutostart:setupCheckbox('queue-autostart-generate', LANG.generate_auto_start, SETTINGS.generate_auto_start,
             true, async (value) => {
                 await callback_queue_autostart(value, false);
@@ -581,6 +582,8 @@ export async function createPrompt(SETTINGS, FILES, LANG) {
     }
     globalThis.viewTagBar = setupViewTagBar('prompt-view-tags');
     globalThis.viewTagBar?.syncFromSettings?.();
+    globalThis.characterChipBar = setupCharacterChipBar();
+    void refreshCharacterThumbs();
     globalThis.globalSettings.prompt_pinned_tags = normalizePromptPinnedTags(
         SETTINGS.prompt_pinned_tags || globalThis.globalSettings.prompt_pinned_tags
     );
@@ -627,11 +630,6 @@ export async function createHifixRefiner(SETTINGS, FILES, LANG) {
 export async function createRegional(SETTINGS, FILES, LANG) {
     console.log('Creating globalThis.regional');
     globalThis.regional = {
-        swap: setupCheckbox('regional-condition-swap', LANG.regional_swap, SETTINGS.regional_swap, true,
-            (value) => {
-                globalThis.globalSettings.regional_swap = value;
-                globalThis.viewTagBar?.syncCharacters?.();
-            }),
         overlap_ratio: setupSlider('regional-condition-overlap-ratio', LANG.regional_overlap_ratio, {min:0, max:200, step:10, defaultValue:SETTINGS.regional_overlap_ratio},
             (value) => { globalThis.globalSettings.regional_overlap_ratio = value; }),
         image_ratio: setupSlider('regional-condition-image-ratio', LANG.regional_image_ratio, {min:10, max:90, step:5, defaultValue:SETTINGS.regional_image_ratio},
@@ -650,6 +648,13 @@ export async function createRegional(SETTINGS, FILES, LANG) {
 export async function createAI() {
     console.log('Creating AI prompt panel');
     await setupAiPromptPanel();
+}
+
+export function showCharacterPickerHint() {
+    const LANG = globalThis.cachedFiles?.language?.[globalThis.globalSettings?.language] || {};
+    const message = LANG.character_picker_hint
+        || 'Characters and original characters are chosen from the +Tag button to the top left of Prompt section.';
+    globalThis.overlay?.custom?.createErrorOverlay?.(message, message);
 }
 
 async function init(){
@@ -682,6 +687,8 @@ async function init(){
             tagAssist: cachedFiles.tagAssist,
 
             ocList: cachedFiles.ocCharacters,
+            ocListBuiltin: cachedFiles.ocCharacters,
+            ocUser: globalThis.globalSettings?.oc_user || cachedFiles.ocUser || {},
             viewTags: cachedFiles.viewTags,
             viewTagsUser: globalThis.globalSettings?.view_tags_user
                 || cachedFiles.viewTagsUser
@@ -709,6 +716,8 @@ async function init(){
         globalThis.cachedFiles.aDetailerList = await globalThis.api.getADetailerList(SETTINGS.api_interface);
         globalThis.cachedFiles.ONNXList = await globalThis.api.getONNXList(SETTINGS.api_interface);
 
+        applyOcCatalog(cachedFiles.ocCharacters, globalThis.globalSettings?.oc_user || cachedFiles.ocUser);
+        installCharacterSlotStore();
         globalThis.cachedFiles.characterListArray = Object.entries(FILES.characterList);
         globalThis.cachedFiles.ocListArray = Object.entries(FILES.ocList);
         globalThis.cachedFiles.imageTaggerModels = await globalThis.api.getImageTaggerModels();
@@ -791,6 +800,7 @@ async function init(){
 
             globalThis.globalSettings.lastLoadedSettings = `settings`;
         }
+        showCharacterPickerHint();
     } catch (error) {
         console.error('Error:', error);
     }

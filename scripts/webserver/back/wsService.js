@@ -16,7 +16,7 @@ import { Mutex } from 'async-mutex';
 import { getGlobalSettings, getSettingFiles, updateSettingFiles, loadSettings, saveSettings, deleteSettings,
     updateMiraITUSettingFiles, loadMiraITUSettings, saveMiraITUSettings
  } from '../../main/globalSettings.js';
-import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb, getViewTagsUser, saveViewTagsUser, getPromptTagStyles, savePromptTagStyles } from '../../main/cachedFiles.js';
+import { getCachedFilesWithoutThumb, getCharacterThumb, updateCharacterThumb, getViewTagsUser, saveViewTagsUser, getOcUser, saveOcUser, getPromptTagStyles, savePromptTagStyles } from '../../main/cachedFiles.js';
 import { getModelList, getModelListAll, getVAEList, getDiffusionModelList, getTextEncoderList,
     getLoRAList, getImageTaggerModels, updateModelAndLoRAList, getControlNetList,
     getUpscalerList, getADetailerList, getONNXList } from '../../main/modelList.js';
@@ -661,6 +661,8 @@ const methodHandlers = {
   'getCachedFiles': ()=> getCachedFilesWithoutThumb(),
   'getViewTagsUser': ()=> getViewTagsUser(),
   'saveViewTagsUser': (params)=> saveViewTagsUser(params?.[0]),
+  'getOcUser': ()=> getOcUser(),
+  'saveOcUser': (params)=> saveOcUser(params?.[0]),
   'getPromptTagStyles': ()=> getPromptTagStyles(),
   'savePromptTagStyles': (params)=> savePromptTagStyles(params?.[0]),
 

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { loadJSONFile } from './fileHandlers.js';
 import * as fs from 'node:fs';
 import { emptyViewTagsUser, loadViewTagsUserFromDisk } from './prompt/viewTagsUserStore.js';
+import { loadOcUserFromDisk } from './prompt/ocUserStore.js';
+import { migrateCharacterSlots } from '../renderer/prompt/characterSlots.js';
 import { normalizePromptPinnedTags } from '../renderer/prompt/promptPinnedTags.js';
 
 const CAT = '[GlobalSettings]'
@@ -75,6 +77,11 @@ const defaultSettings = {
     "bounding_plate_opacity": 50,
     "character_left": "None",
     "character_right": "None",
+    "character_slots": [],
+    "character_slots_regional": { "left": [], "right": [] },
+    "character_slots_migrated": false,
+    // In-memory mirror of settings/oc/oc_user.json (not stored in profile JSON).
+    "oc_user": {},
     
     // Legacy view_* kept for one-shot migration from old settings files.
     "view_angle": "None",
@@ -181,8 +188,6 @@ const defaultSettings = {
     "ad_slot": [],
 
     "fav_characters" : [],
-    "hotkey_favorite_add": { "ctrl": false, "alt": true, "shift": false, "key": "d" },
-    "hotkey_favorite_del": { "ctrl": false, "alt": true, "shift": false, "key": "q" },
 
     "generate_auto_start": true,
     // characters 0-2, regional characters 3-4 (legacy 9-slot files migrate on load)
@@ -278,8 +283,10 @@ function migrateViewTagSettings(settings) {
         settings[key] = 'None';
     }
 
-    // Shared catalog lives in settings/view_tags/view_tags_user.json, not profile JSON.
+    // Shared catalogs live outside profile JSON.
     settings.view_tags_user = loadViewTagsUserFromDisk() || emptyViewTagsUser();
+    settings.oc_user = loadOcUserFromDisk();
+    migrateCharacterSlots(settings);
 
     return settings;
 }
@@ -304,6 +311,8 @@ function setupGlobalSettings() {
         applySettingsFile(mySettings);
     } else {
         console.warn(CAT, `File settings.json not found, use default settings.`);
+        globalSettings.oc_user = loadOcUserFromDisk();
+        migrateCharacterSlots(globalSettings);
     }
 
     // All setting files
@@ -372,9 +381,12 @@ function saveSettings(fineName, settings) {
     for (const key of LEGACY_VIEW_KEYS) {
         settings[key] = 'None';
     }
-    // Shared catalog is settings/view_tags/view_tags_user.json — never embed in profile files.
+    // Shared catalogs are not embedded in profile files.
     const sharedViewTagsUser = settings.view_tags_user;
+    const sharedOcUser = settings.oc_user;
     delete settings.view_tags_user;
+    delete settings.oc_user;
+    settings.regional_swap = false;
 
     const settingsDir = path.join(appPath, 'settings', fineName.replaceAll(/[/|\\:*?"<>']/g, " "));
     const settingsParentDir = path.join(appPath, 'settings');
@@ -395,11 +407,17 @@ function saveSettings(fineName, settings) {
         if (sharedViewTagsUser !== undefined) {
             settings.view_tags_user = sharedViewTagsUser;
         }
+        if (sharedOcUser !== undefined) {
+            settings.oc_user = sharedOcUser;
+        }
         console.log(CAT, `Successfully saved settings to: ${settingsDir}`);
         return true;
     } catch (err) {
         if (sharedViewTagsUser !== undefined) {
             settings.view_tags_user = sharedViewTagsUser;
+        }
+        if (sharedOcUser !== undefined) {
+            settings.oc_user = sharedOcUser;
         }
         console.error(CAT, `Failed to save settings to ${settingsDir}: ${err.message}`);
         return false;

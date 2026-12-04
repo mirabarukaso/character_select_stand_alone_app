@@ -10,7 +10,7 @@ import {
     PROMPT_PINNED_BOXES,
     serializePinnedBox,
 } from '../prompt/promptPinnedTags.js';
-import { groupToColorKey, splitTopLevelCommas, WEIGHT_UI_MAX } from '../prompt/promptSerialize.js';
+import { decorateSuggestionCategories, groupToColorKey, splitTopLevelCommas, WEIGHT_UI_MAX } from '../prompt/promptSerialize.js';
 import {
     getPromptTextColor,
     loadAndApplyPromptTagStyles,
@@ -98,18 +98,15 @@ function categoryLabelForGroup(group) {
         return manualCategoryLabel();
     }
     const key = groupToColorKey(group);
-    if (!key || key === 'special') {
-        return manualCategoryLabel();
-    }
-    return lang()[`prompt_tag_color_${key}`] || key;
+    return lang()[`prompt_tag_color_${key}`] || key || manualCategoryLabel();
 }
 
 function colorKeyForGroup(group) {
     if (group == null || group === '') {
-        return 'special';
+        return 'manual';
     }
     const key = groupToColorKey(group);
-    return key || 'special';
+    return key || 'manual';
 }
 
 /**
@@ -187,10 +184,11 @@ async function fetchTagSuggestions(text) {
     }
     try {
         let suggestions = null;
+        const showTranslation = globalThis.globalSettings?.language !== 'en-US';
         if (globalThis.inBrowser) {
-            suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [query] });
+            suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [query, showTranslation] });
         } else if (globalThis.api?.tagGet) {
-            suggestions = await globalThis.api.tagGet(query);
+            suggestions = await globalThis.api.tagGet(query, showTranslation);
         }
         if (!Array.isArray(suggestions)) {
             return [];
@@ -226,7 +224,7 @@ function lastSegmentRange(value) {
     return { start, end: text.length, text: text.slice(start) };
 }
 
-function attachEditorAutocomplete(textInput, editor, options = {}) {
+export function attachEditorAutocomplete(textInput, editor, options = {}) {
     const onApplied = typeof options.onApplied === 'function' ? options.onApplied : null;
     const suggestBox = document.createElement('div');
     suggestBox.className = 'prompt-view-tags-suggest prompt-pinned-tag-suggest';
@@ -247,17 +245,32 @@ function attachEditorAutocomplete(textInput, editor, options = {}) {
         let left = rect.left + globalThis.scrollX;
         left = Math.min(left, globalThis.scrollX + globalThis.innerWidth - width - 8);
         left = Math.max(globalThis.scrollX + 8, left);
-        const maxHeight = Math.min(240, Math.floor(globalThis.innerHeight * 0.4));
+        const wantHeight = Math.min(240, Math.floor(globalThis.innerHeight * 0.4));
+        const spaceBelow = globalThis.innerHeight - rect.bottom;
+        const spaceAbove = rect.top;
+        const placeAbove = spaceBelow < wantHeight + 16 && spaceAbove > 80;
+        const maxHeight = Math.max(80, Math.min(wantHeight, (placeAbove ? spaceAbove : spaceBelow) - 12));
         suggestBox.style.position = 'absolute';
         suggestBox.style.zIndex = '10006';
         suggestBox.style.width = `${width}px`;
         suggestBox.style.maxHeight = `${maxHeight}px`;
         suggestBox.style.left = `${left}px`;
-        const spaceBelow = globalThis.innerHeight - rect.bottom;
-        if (spaceBelow < 120 && rect.top > spaceBelow) {
+        if (placeAbove) {
             suggestBox.style.top = `${Math.max(globalThis.scrollY + 8, rect.top + globalThis.scrollY - maxHeight - 4)}px`;
         } else {
             suggestBox.style.top = `${rect.bottom + 4 + globalThis.scrollY}px`;
+        }
+    };
+
+    let selectedIndex = -1;
+
+    const updateSelection = () => {
+        const rows = [...suggestBox.querySelectorAll('.prompt-view-tags-suggest-item')];
+        rows.forEach((row, index) => {
+            row.classList.toggle('is-selected', index === selectedIndex);
+        });
+        if (selectedIndex >= 0) {
+            rows[selectedIndex]?.scrollIntoView({ block: 'nearest' });
         }
     };
 
@@ -285,6 +298,8 @@ function attachEditorAutocomplete(textInput, editor, options = {}) {
             row.type = 'button';
             row.className = 'prompt-view-tags-suggest-item';
             row.innerHTML = item.html;
+            row._prompt = item.prompt;
+            decorateSuggestionCategories(row);
             row.addEventListener('pointerdown', (event) => {
                 // Keep editor open; prevent document pointerdown from closing first.
                 event.preventDefault();
@@ -297,6 +312,8 @@ function attachEditorAutocomplete(textInput, editor, options = {}) {
             suggestBox.appendChild(row);
         }
         suggestBox.hidden = false;
+        selectedIndex = 0;
+        updateSelection();
         positionSuggestBox();
     };
 
@@ -315,10 +332,37 @@ function attachEditorAutocomplete(textInput, editor, options = {}) {
 
     textInput.addEventListener('input', onSuggest);
     textInput.addEventListener('keydown', (event) => {
+        const rows = suggestBox.hidden
+            ? []
+            : [...suggestBox.querySelectorAll('.prompt-view-tags-suggest-item')];
         if (event.key === 'Escape') {
+            if (!suggestBox.hidden) {
+                event.preventDefault();
+                event.stopPropagation();
+            }
             hideSuggestions();
+            selectedIndex = -1;
+            return;
         }
-    });
+        if (!rows.length) {
+            return;
+        }
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            event.stopPropagation();
+            selectedIndex = Math.min(rows.length - 1, selectedIndex + 1);
+            updateSelection();
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            event.stopPropagation();
+            selectedIndex = Math.max(0, selectedIndex - 1);
+            updateSelection();
+        } else if ((event.key === 'Enter' || event.key === 'Tab') && selectedIndex >= 0 && rows[selectedIndex]) {
+            event.preventDefault();
+            event.stopPropagation();
+            applySuggestion(rows[selectedIndex]._prompt);
+        }
+    }, true);
 
     const onReposition = () => positionSuggestBox();
     globalThis.addEventListener('resize', onReposition);
@@ -367,6 +411,12 @@ function chipLabel(item) {
 
 function closeEditors() {
     document.querySelectorAll('.prompt-pinned-tag-editor').forEach((el) => {
+        if (typeof el._cleanup === 'function') {
+            const cleanup = el._cleanup;
+            el._cleanup = null;
+            cleanup();
+            return;
+        }
         if (el._onDoc) {
             document.removeEventListener('pointerdown', el._onDoc, true);
         }
@@ -436,6 +486,12 @@ export function setupPromptPinnedTagBars(containers) {
     }
 
     function openEditor(boxKey, index, anchor) {
+        const editKey = `${boxKey}:${index}`;
+        const existing = document.querySelector('.prompt-pinned-tag-editor');
+        if (existing && existing._editKey === editKey) {
+            closeEditors();
+            return;
+        }
         closeEditors();
         const store = readStore();
         const item = store[boxKey]?.items?.[index];
@@ -445,6 +501,7 @@ export function setupPromptPinnedTagBars(containers) {
 
         const editor = document.createElement('div');
         editor.className = 'prompt-pinned-tag-editor prompt-view-tags-editor';
+        editor._editKey = editKey;
 
         const heading = document.createElement('div');
         heading.className = 'prompt-view-tags-editor-heading';
@@ -568,12 +625,14 @@ export function setupPromptPinnedTagBars(containers) {
         globalThis.addEventListener('scroll', placeEditor, true);
 
         const cleanup = () => {
+            editor._cleanup = null;
             document.removeEventListener('pointerdown', onDoc, true);
             globalThis.removeEventListener('resize', placeEditor);
             globalThis.removeEventListener('scroll', placeEditor, true);
             autocomplete.dispose();
             editor.remove();
         };
+        editor._cleanup = cleanup;
         const onDoc = (event) => {
             if (
                 editor.contains(event.target)
@@ -650,6 +709,7 @@ export function setupPromptPinnedTagBars(containers) {
         topHost.setAttribute('data-layout-no-empty-drag', 'true');
         const topChips = document.createElement('div');
         topChips.className = 'prompt-pinned-tags-chips';
+        topChips.dataset.layoutNoEmptyDrag = 'true';
         topHost.appendChild(topChips);
 
         const bottomHost = document.createElement('div');
@@ -659,6 +719,7 @@ export function setupPromptPinnedTagBars(containers) {
         bottomHost.setAttribute('data-layout-no-empty-drag', 'true');
         const bottomChips = document.createElement('div');
         bottomChips.className = 'prompt-pinned-tags-chips';
+        bottomChips.dataset.layoutNoEmptyDrag = 'true';
         bottomHost.appendChild(bottomChips);
 
         const wrapper = container.querySelector('.myTextbox-wrapper') || container;
@@ -697,15 +758,14 @@ export function setupPromptPinnedTagBars(containers) {
 
         function markDraggingChip() {
             const state = dragState;
-            if (!state?.active || state.boxKey !== boxKey) {
+            if (!state?.active || state.ownerBox !== boxKey) {
                 return;
             }
-            topHost.querySelectorAll('.prompt-pinned-tag-chip.is-dragging')
+            document.querySelectorAll('.prompt-pinned-tag-chip.is-dragging')
                 .forEach((el) => el.classList.remove('is-dragging'));
-            bottomHost.querySelectorAll('.prompt-pinned-tag-chip.is-dragging')
-                .forEach((el) => el.classList.remove('is-dragging'));
-            const chip = topHost.querySelector(`.prompt-pinned-tag-chip[data-index="${state.fromIndex}"]`)
-                || bottomHost.querySelector(`.prompt-pinned-tag-chip[data-index="${state.fromIndex}"]`);
+            const hosts = hostsForBox(state.boxKey);
+            const chip = hosts?.topHost?.querySelector(`.prompt-pinned-tag-chip[data-index="${state.fromIndex}"]`)
+                || hosts?.bottomHost?.querySelector(`.prompt-pinned-tag-chip[data-index="${state.fromIndex}"]`);
             if (chip) {
                 chip.classList.add('is-dragging');
                 state.chip = chip;
@@ -730,6 +790,37 @@ export function setupPromptPinnedTagBars(containers) {
             return chips.length;
         }
 
+        function pairedPromptBox(key) {
+            if (!globalThis.globalSettings?.regional_condition) {
+                return null;
+            }
+            if (key === 'positive') {
+                return 'positive_right';
+            }
+            if (key === 'positive_right') {
+                return 'positive';
+            }
+            return null;
+        }
+
+        function hostsForBox(key) {
+            if (key === boxKey) {
+                return { topHost, bottomHost, topChips, bottomChips };
+            }
+            const api = bars[key];
+            if (!api) {
+                return null;
+            }
+            const top = api.topHost;
+            const bottom = api.bottomHost;
+            return {
+                topHost: top,
+                bottomHost: bottom,
+                topChips: top.querySelector('.prompt-pinned-tags-chips'),
+                bottomChips: bottom.querySelector('.prompt-pinned-tags-chips'),
+            };
+        }
+
         function resolveInsertTarget(clientX, clientY) {
             const ghost = dragState?.ghost;
             const prevVis = ghost?.style.visibility;
@@ -741,16 +832,39 @@ export function setupPromptPinnedTagBars(containers) {
                 ghost.style.visibility = prevVis || '';
             }
 
-            let row = hit?.closest?.('.prompt-pinned-tags');
-            if (!row || row.dataset.box !== boxKey) {
-                const topRect = topHost.getBoundingClientRect();
-                const bottomRect = bottomHost.getBoundingClientRect();
-                const mid = (topRect.bottom + bottomRect.top) / 2;
-                row = clientY < mid ? topHost : bottomHost;
+            const currentBox = dragState?.boxKey || boxKey;
+            const pair = pairedPromptBox(currentBox);
+            let row = hit?.closest?.('.prompt-pinned-tags') || null;
+            let hitBox = row?.dataset?.box || '';
+            if (!hitBox) {
+                const host = hit?.closest?.('.prompt-positive-right, .prompt-positive, .prompt-common');
+                if (host?.classList.contains('prompt-positive-right')) {
+                    hitBox = 'positive_right';
+                } else if (host?.classList.contains('prompt-positive')) {
+                    hitBox = 'positive';
+                } else if (host?.classList.contains('prompt-common')) {
+                    hitBox = 'common';
+                }
+                if (hitBox === currentBox || hitBox === pair) {
+                    const hosts = hostsForBox(hitBox);
+                    row = hosts?.topHost || row;
+                }
             }
+            if (!row || (hitBox && hitBox !== currentBox && hitBox !== pair)) {
+                const hosts = hostsForBox(currentBox) || { topHost, bottomHost };
+                const topRect = hosts.topHost.getBoundingClientRect();
+                const bottomRect = hosts.bottomHost.getBoundingClientRect();
+                const mid = (topRect.bottom + bottomRect.top) / 2;
+                row = clientY < mid ? hosts.topHost : hosts.bottomHost;
+            }
+            const destBox = row?.dataset?.box || hitBox || currentBox;
             const toDock = row.dataset.dock === 'bottom' ? 'bottom' : 'top';
-            const chipsEl = toDock === 'bottom' ? bottomChips : topChips;
+            const hosts = hostsForBox(destBox);
+            const chipsEl = hosts
+                ? (toDock === 'bottom' ? hosts.bottomChips : hosts.topChips)
+                : (toDock === 'bottom' ? bottomChips : topChips);
             return {
+                boxKey: destBox,
                 dock: toDock,
                 dockIndex: insertIndexInDock(chipsEl, clientX, clientY),
             };
@@ -758,12 +872,39 @@ export function setupPromptPinnedTagBars(containers) {
 
         function liveReorderTo(clientX, clientY) {
             const state = dragState;
-            if (!state?.active || state.boxKey !== boxKey) {
+            if (!state?.active || state.ownerBox !== boxKey) {
                 return;
             }
             const target = resolveInsertTarget(clientX, clientY);
             const store = readStore();
-            const items = store[boxKey]?.items || [];
+            const fromBox = state.boxKey;
+            if (target.boxKey && target.boxKey !== fromBox && pairedPromptBox(fromBox) === target.boxKey) {
+                const fromItems = [...(store[fromBox]?.items || [])];
+                const movedRef = fromItems[state.fromIndex];
+                if (!movedRef) {
+                    return;
+                }
+                fromItems.splice(state.fromIndex, 1);
+                store[fromBox].items = orderPinnedItems(fromItems);
+                const destItems = [...(store[target.boxKey]?.items || []), movedRef];
+                store[target.boxKey].items = movePinnedItem(
+                    destItems,
+                    destItems.length - 1,
+                    target.dock,
+                    target.dockIndex
+                );
+                writeStore(store);
+                state.boxKey = target.boxKey;
+                state.fromIndex = store[target.boxKey].items.indexOf(movedRef);
+                bars.positive?.render();
+                bars.positive_right?.render();
+                markDraggingChip();
+                return;
+            }
+            if (target.boxKey && target.boxKey !== fromBox) {
+                return;
+            }
+            const items = store[fromBox]?.items || [];
             if (isNoOpMove(items, state.fromIndex, target.dock, target.dockIndex)) {
                 return;
             }
@@ -774,16 +915,16 @@ export function setupPromptPinnedTagBars(containers) {
             if (newIndex < 0) {
                 return;
             }
-            store[boxKey].items = nextItems;
+            store[fromBox].items = nextItems;
             writeStore(store);
             state.fromIndex = newIndex;
-            render();
+            bars[fromBox]?.render();
             markDraggingChip();
         }
 
         function endPointerDrag() {
             const state = dragState;
-            if (!state || state.boxKey !== boxKey) {
+            if (!state || state.ownerBox !== boxKey) {
                 return;
             }
             detachDocDragListeners(state);
@@ -791,8 +932,9 @@ export function setupPromptPinnedTagBars(containers) {
                 state.ghost.remove();
             }
             dragState = null;
-            // Final paint without drag-active empty docks.
-            render();
+            for (const key of PROMPT_PINNED_BOXES) {
+                bars[key]?.render();
+            }
         }
 
         function activateDrag(state, chip, clientX, clientY) {
@@ -800,10 +942,16 @@ export function setupPromptPinnedTagBars(containers) {
                 return;
             }
             state.active = true;
+            state.ownerBox = boxKey;
             closeEditors();
             chip.classList.add('is-dragging');
             topHost.classList.add('is-drag-active');
             bottomHost.classList.add('is-drag-active');
+            const pair = pairedPromptBox(boxKey);
+            if (pair && bars[pair]) {
+                bars[pair].topHost.classList.add('is-drag-active');
+                bars[pair].bottomHost.classList.add('is-drag-active');
+            }
             const ghost = chip.cloneNode(true);
             ghost.classList.remove('is-dragging');
             ghost.classList.add('prompt-pinned-tag-chip-ghost');
@@ -996,7 +1144,9 @@ export function setupPromptPinnedTagBars(containers) {
                 }
             }
 
-            const dragActive = dragState?.active && dragState.boxKey === boxKey;
+            const dragActive = dragState?.active && (
+                dragState.boxKey === boxKey || pairedPromptBox(dragState.boxKey) === boxKey
+            );
             topHost.classList.toggle('is-empty', tops.length === 0);
             bottomHost.classList.toggle('is-empty', bottoms.length === 0);
             topHost.classList.toggle('is-drag-active', Boolean(dragActive));

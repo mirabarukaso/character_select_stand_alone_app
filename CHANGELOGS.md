@@ -1,6 +1,16 @@
-2026.12.04 v2.13.2      
+2026.12.05 v2.13.2      
 Add, Chip Prompt edit panel: Enable toggle               
+Add, Character chips next to View Tags (max 4; regional each side max 2, at most one OC)      
+Add, One `+ Tag` entry: Characters / View Tags; favorites-only switch; selected/max and slot-full hint on the same row      
+Add, Right-click a View Tag or Character chip to open the matching `+ Tag` picker and replace it in place; closing without a selection keeps it unchanged      
+Add, OC chip editor shows the full prompt, editable with tag autocomplete; applies to this slot only, not saved to the OC list      
+Change, Hold a character chip star for 3 seconds to add/remove a favorite; the list star stays one click      
+Change, Character catalog is sorted A–Z when loaded; OC list stays unsorted, the letter bar filters, and custom OC stays on top after a filter      
+Change, Tag autocomplete categories use the color labels; English mode hides the zh-CN translation      
+Change, OC character saved in settings      
 Change, Update remote Danbooru/E621 tags to 2026-10-01        
+Change, Update tags zh-CN translation         
+Remove, Settings hotkeys that add/remove the current character favorite; those keys in old settings files are ignored      
 
 
 2026.12.03 v2.13.1      

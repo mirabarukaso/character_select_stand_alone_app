@@ -6,7 +6,7 @@ import {
     translateAtCaretOrSelection,
 } from './promptTagMode.js';
 import { boxKeyFromTextarea } from './promptPinnedTags.js';
-import { findWeightGroups } from './promptSerialize.js';
+import { decorateSuggestionCategories, findWeightGroups } from './promptSerialize.js';
 
 export { formatTagForPrompt } from './tagFormat.js';
 export { extractTargetText, translateAtCaretOrSelection, pinSelectionAsTag } from './promptTagMode.js';
@@ -92,6 +92,9 @@ function extractWordToSend(value, cursorPosition) {
     return extracted.endsWith(',') || extracted === '' ? '' : extracted;
 }
 
+const SUGGESTION_CANDIDATE_LIMIT = 50;
+const SUGGESTION_VISIBLE_ROWS = 10;
+
 export function setupSuggestionSystem() {
     const textboxes = document.querySelectorAll(
         '.myTextbox-prompt-common-textarea, .myTextbox-prompt-positive-textarea, .myTextbox-prompt-positive-right-textarea, .myTextbox-prompt-negative-textarea, .myTextbox-prompt-exclude-textarea'
@@ -148,10 +151,11 @@ export function setupSuggestionSystem() {
 
             try {            
                 let suggestions;
+                const showTranslation = globalThis.globalSettings?.language !== 'en-US';
                 if (globalThis.inBrowser) {
-                    suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [wordToSend] });
+                    suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [wordToSend, showTranslation] });
                 } else {
-                    suggestions = await globalThis.api.tagGet(wordToSend);
+                    suggestions = await globalThis.api.tagGet(wordToSend, showTranslation);
                 }
 
                 if (!suggestions || suggestions.every(s => s.length === 0)) {
@@ -178,7 +182,11 @@ export function setupSuggestionSystem() {
                 document.body.appendChild(tempDiv);
 
                 currentSuggestions = [];
+                let shown = 0;
                 for (const [index, suggestion] of suggestions.entries()) {
+                    if (shown >= SUGGESTION_CANDIDATE_LIMIT) {
+                        break;
+                    }
                     if (!Array.isArray(suggestion) || suggestion.length === 0) {
                         console.warn('Invalid suggestion format at index', index, suggestion);
                         continue;
@@ -191,27 +199,24 @@ export function setupSuggestionSystem() {
                     const item = document.createElement('div');
                     item.className = 'suggestion-item';
                     item.innerHTML = element;
+                    decorateSuggestionCategories(item);
                     const boldRegex = /<b>(.*?)<\/b>/;
                     const promptMatch = boldRegex.exec(element);
                     item.dataset.value = promptMatch ? promptMatch[1] : element.split(':')[0].trim();
-                    let sanitizedElement = element;
-                    let previousElement;
-                    do {
-                        previousElement = sanitizedElement;
-                        sanitizedElement = sanitizedElement.replaceAll(/<[^>]+>/g, '');  //NOSONAR S8786
-                    } while (sanitizedElement !== previousElement);
-                    tempDiv.textContent = sanitizedElement;
+                    tempDiv.textContent = item.textContent;
                     maxWidth = Math.max(maxWidth, tempDiv.offsetWidth);
                     currentSuggestions.push({ prompt: element });
                     fragment.appendChild(item);
+                    shown += 1;
                 }
 
                 tempDiv.remove();
                 suggestionBox.innerHTML = '';
                 suggestionBox.appendChild(fragment);
-                suggestionBox.style.width = `${Math.min(maxWidth + 20, 300)}px`;
+                suggestionBox.style.width = `${Math.min(maxWidth + 28, 460)}px`;
                 suggestionBox.style.display = 'block';
                 selectedIndex = -1;
+                updateSuggestionBoxPosition();
 
             } catch (error) {
                 console.error('Suggestion system error:', error);
@@ -284,7 +289,10 @@ export function setupSuggestionSystem() {
             }
         });
 
-        document.addEventListener('scroll', debounce(() => {
+        document.addEventListener('scroll', debounce((event) => {
+            if (event.target === suggestionBox) {
+                return;
+            }
             if (suggestionBox.style.display !== 'none') {
                 updateSuggestionBoxPosition();
             }
@@ -359,8 +367,6 @@ export function setupSuggestionSystem() {
 
         function updateSuggestionBoxPosition() {
             const rect = textbox.getBoundingClientRect();
-            const textboxTop = rect.top + globalThis.scrollY;
-            const textboxBottom = rect.bottom + globalThis.scrollY;
             const textboxLeft = rect.left + globalThis.scrollX;
 
             const cursorPosition = Math.min(textbox.selectionStart, textbox.value.length);
@@ -388,36 +394,83 @@ export function setupSuggestionSystem() {
             if (currentLine) lines.push(currentLine);
             lineSpan.remove();
 
+            const textStyle = globalThis.getComputedStyle(textbox);
             const widthSpan = document.createElement('span');
             widthSpan.style.position = 'absolute';
             widthSpan.style.visibility = 'hidden';
-            widthSpan.style.font = globalThis.getComputedStyle(textbox).font;
+            widthSpan.style.font = textStyle.font;
             widthSpan.style.whiteSpace = 'nowrap';
             widthSpan.textContent = lines.at(-1) || '';
             document.body.appendChild(widthSpan);
             const cursorOffset = widthSpan.offsetWidth;
             widthSpan.remove();
 
+            const fontSize = Number.parseFloat(textStyle.fontSize) || 16;
+            const parsedLine = Number.parseFloat(textStyle.lineHeight);
+            const lineHeight = Number.isFinite(parsedLine) ? parsedLine : fontSize * 1.4;
+            const padTop = Number.parseFloat(textStyle.paddingTop) || 0;
+            const borderTop = Number.parseFloat(textStyle.borderTopWidth) || 0;
+            const lineIndex = textBeforeCursor.endsWith('\n')
+                ? lines.length
+                : Math.max(0, lines.length - 1);
+            const lineTopView = rect.top + borderTop + padTop + (lineIndex * lineHeight) - textbox.scrollTop;
+            const lineBottomView = lineTopView + lineHeight;
+
+            if (!suggestionBox.innerHTML) {
+                suggestionBox.style.display = 'none';
+                return;
+            }
+
             suggestionBox.style.display = 'block';
+            const keptScroll = suggestionBox.scrollTop;
+            const fullHeight = suggestionBox.scrollHeight || suggestionBox.offsetHeight || 100;
             const suggestionWidth = suggestionBox.offsetWidth || 200;
-            const suggestionHeight = suggestionBox.offsetHeight || 100;
-            if (!suggestionBox.innerHTML) suggestionBox.style.display = 'none';
+            const sample = suggestionBox.querySelector('.suggestion-item');
+            const boxStyle = globalThis.getComputedStyle(suggestionBox);
+            const chrome = (Number.parseFloat(boxStyle.paddingTop) || 0)
+                + (Number.parseFloat(boxStyle.paddingBottom) || 0)
+                + (Number.parseFloat(boxStyle.borderTopWidth) || 0)
+                + (Number.parseFloat(boxStyle.borderBottomWidth) || 0);
+            const rowHeight = sample?.offsetHeight || 36;
+            const rowCount = suggestionBox.querySelectorAll('.suggestion-item').length;
+            const visibleHeight = Math.ceil(rowHeight * Math.min(SUGGESTION_VISIBLE_ROWS, rowCount) + chrome);
 
             let newLeft = textboxLeft + cursorOffset;
-            let newTop = textboxBottom;
             const windowWidth = globalThis.innerWidth;
-            const windowHeight = globalThis.innerHeight;
             const paddingX = 24;
-            const paddingY = 12;
+            const margin = 8;
+            const gap = 4;
+            const viewTop = globalThis.scrollY + margin;
+            const viewBottom = globalThis.scrollY + globalThis.innerHeight - margin;
+            const lineTop = lineTopView + globalThis.scrollY;
+            const lineBottom = lineBottomView + globalThis.scrollY;
+            const spaceBelow = viewBottom - lineBottom - gap;
+            const spaceAbove = lineTop - viewTop - gap;
+            const wantedHeight = Math.min(fullHeight, visibleHeight);
+            const placeAbove = wantedHeight > spaceBelow && spaceAbove > spaceBelow;
+            const available = Math.max(80, placeAbove ? spaceAbove : spaceBelow);
+            const nextMax = `${Math.min(wantedHeight, available)}px`;
+            if (suggestionBox.style.maxHeight !== nextMax) {
+                suggestionBox.style.maxHeight = nextMax;
+                if (keptScroll > 0) {
+                    suggestionBox.scrollTop = keptScroll;
+                }
+            }
+            const shownHeight = suggestionBox.offsetHeight || Math.min(wantedHeight, available);
 
             if (newLeft + suggestionWidth > windowWidth - paddingX) {
                 newLeft = Math.max(0, windowWidth - suggestionWidth - paddingX);
             }
             if (newLeft < textboxLeft) newLeft = textboxLeft;
 
-            if (newTop + suggestionHeight > windowHeight + globalThis.scrollY - paddingY) {
-                newTop = textboxTop - suggestionHeight - paddingY;
-                if (newTop < globalThis.scrollY) newTop = textboxBottom;
+            let newTop = placeAbove
+                ? lineTop - gap - shownHeight
+                : lineBottom + gap;
+            if (placeAbove && newTop < viewTop) {
+                newTop = viewTop;
+            }
+            if (!placeAbove && newTop + shownHeight > viewBottom) {
+                newTop = Math.max(viewTop, viewBottom - shownHeight);
             }
 
             suggestionBox.style.left = `${newLeft}px`;

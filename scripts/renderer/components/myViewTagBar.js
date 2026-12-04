@@ -17,7 +17,10 @@ import {
     packUserViewTags,
     readCategoryColors,
 } from '../prompt/viewTags.js';
-import { lookupTagHoverTip } from '../prompt/promptTagMode.js';
+import { lookupPromptTag, lookupTagHoverTip } from '../prompt/promptTagMode.js';
+import { groupToColorKey, groupToShell } from '../prompt/promptSerialize.js';
+import { isOcSlotType } from '../prompt/characterSlots.js';
+import { attachEditorAutocomplete } from './myPromptPinnedTagBar.js';
 
 const CAT = '[ViewTagBar]';
 const aliasCache = new Map();
@@ -95,114 +98,6 @@ function chipLabel(item) {
     return base;
 }
 
-function isInactiveCharacterName(name) {
-    const value = String(name || '').trim().toLowerCase();
-    return !value || value === 'none';
-}
-
-function formatCharacterChipText(name, weight) {
-    const base = String(name || '').trim();
-    const parsed = Number.parseFloat(weight);
-    if (Number.isFinite(parsed) && parsed !== 1) {
-        return `${base}：${parsed}`;
-    }
-    return base;
-}
-
-function isCharacterRandomLabel(name) {
-    const value = String(name ?? '').trim().toLowerCase();
-    return value === 'random'
-        || value === 'random all'
-        || value === 'random fav'
-        || value === 'random_fav';
-}
-
-/**
- * English UI (valueOnly) shows character prompt tags; Chinese UI shows catalog keys.
- * Mirrors generate.js createCharacters naming.
- */
-function resolveCharacterChipName(list, index, { isOc = false } = {}) {
-    if (!list || typeof list.getKey !== 'function') {
-        return '';
-    }
-    const keys = list.getKey() || [];
-    const key = keys[index];
-    if (isInactiveCharacterName(key)) {
-        return '';
-    }
-    const useEnglish = typeof list.isValueOnly === 'function'
-        ? list.isValueOnly()
-        : globalThis.globalSettings?.language === 'en-US';
-    if (!useEnglish) {
-        return String(key).trim();
-    }
-
-    let value;
-    if (typeof list.getValue === 'function') {
-        const values = list.getValue();
-        value = Array.isArray(values) ? values[index] : values;
-        if (value != null && typeof value === 'object') {
-            value = Array.isArray(value) ? value[0] : value;
-        }
-    }
-    if (isCharacterRandomLabel(key) || isCharacterRandomLabel(value)) {
-        return String(value || key).trim();
-    }
-    const files = globalThis.cachedFiles || {};
-    const map = isOc ? files.ocList : files.characterList;
-    const fromMap = map?.[key];
-    return String(value || fromMap || key).trim();
-}
-
-/** Read-only character chips appended after view tags (slot order). */
-function collectCharacterChipInfos() {
-    const L = lang();
-    const regional = Boolean(globalThis.globalSettings?.regional_condition);
-    const infos = [];
-
-    const pushSlot = (list, index, role, roleClass, { isOc = false } = {}) => {
-        if (!list || typeof list.getKey !== 'function') {
-            return;
-        }
-        const name = resolveCharacterChipName(list, index, { isOc });
-        if (!name || isInactiveCharacterName(name)) {
-            return;
-        }
-        const weight = typeof list.getTextValue === 'function' ? list.getTextValue(index) : 1;
-        infos.push({
-            name,
-            weight,
-            role,
-            roleClass,
-            title: role ? `${role}: ${name}` : name,
-        });
-    };
-
-    if (regional) {
-        const list = globalThis.characterListRegional;
-        // Match image sides: regional swap exchanges which character lands left/right.
-        const swapped = Boolean(
-            globalThis.regional?.swap?.getValue?.()
-            ?? globalThis.globalSettings?.regional_swap
-        );
-        const leftIndex = swapped ? 1 : 0;
-        const rightIndex = swapped ? 0 : 1;
-        const ocLeftIndex = swapped ? 3 : 2;
-        const ocRightIndex = swapped ? 2 : 3;
-        pushSlot(list, leftIndex, L.regional_character_left || 'Left', 'is-character-left');
-        pushSlot(list, rightIndex, L.regional_character_right || 'Right', 'is-character-right');
-        pushSlot(list, ocLeftIndex, L.regional_origina_character_left || 'OC Left', 'is-character-left is-character-oc', { isOc: true });
-        pushSlot(list, ocRightIndex, L.regional_origina_character_right || 'OC Right', 'is-character-right is-character-oc', { isOc: true });
-    } else {
-        const list = globalThis.characterList;
-        pushSlot(list, 0, L.character1 || 'Character 1', 'is-character-1');
-        pushSlot(list, 1, L.character2 || 'Character 2', 'is-character-2');
-        pushSlot(list, 2, L.character3 || 'Character 3', 'is-character-3');
-        pushSlot(list, 3, L.original_character || 'Original', 'is-character-oc', { isOc: true });
-    }
-
-    return infos;
-}
 
 function debounce(fn, wait) {
     let timer = null;
@@ -249,6 +144,47 @@ function ignorePromise(promise) {
     void promise.catch(() => {});
 }
 
+function isCjkText(text) {
+    const value = String(text || '');
+    const cjk = value.match(/[\u3400-\u9fff\uf900-\ufaff]/g);
+    if (!cjk) {
+        return false;
+    }
+    const letters = value.replaceAll(/\s+/g, '');
+    return cjk.join('').length >= Math.max(1, Math.ceil(letters.length * 0.35));
+}
+
+function uiIsZh() {
+    return String(globalThis.globalSettings?.language || '').toLowerCase().startsWith('zh');
+}
+
+function listAliasText(looked, tag) {
+    const parts = String(looked?.aliases || looked?.alias || '')
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+    const displayKey = String(tag || '').trim().toLowerCase().replaceAll(' ', '_');
+    if (uiIsZh()) {
+        return parts.find((item) => isCjkText(item)) || '';
+    }
+    return parts.find((item) => (
+        !isCjkText(item)
+        && item.toLowerCase().replaceAll(' ', '_') !== displayKey
+    )) || '';
+}
+
+function applyCategoryPill(el, group) {
+    const hasGroup = group != null && group !== '';
+    const colorKey = hasGroup ? (groupToColorKey(group) || 'manual') : 'manual';
+    const shell = hasGroup ? groupToShell(group) : null;
+    const label = hasGroup
+        ? (lang()[`prompt_tag_color_${colorKey}`] || colorKey)
+        : (lang().tag_edit_manual || '手动');
+    const shellClass = shell ? ` shell-${shell}` : '';
+    el.className = `tag-suggest-cat color-${colorKey}${shellClass}`;
+    el.textContent = label;
+}
+
 async function lookupAlias(text) {
     // Kept for picker alias rows — returns raw catalog alias string.
     const raw = String(text || '').trim();
@@ -283,10 +219,11 @@ async function fetchTagSuggestions(text) {
     }
     try {
         let suggestions = null;
+        const showTranslation = globalThis.globalSettings?.language !== 'en-US';
         if (globalThis.inBrowser) {
-            suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [query] });
+            suggestions = await sendWebSocketMessage({ type: 'API', method: 'tagGet', params: [query, showTranslation] });
         } else if (globalThis.api?.tagGet) {
-            suggestions = await globalThis.api.tagGet(query);
+            suggestions = await globalThis.api.tagGet(query, showTranslation);
         }
         if (!Array.isArray(suggestions)) {
             return [];
@@ -407,13 +344,31 @@ export function setupViewTagBar(containerClass) {
     addButton.className = 'prompt-view-tags-add';
     addButton.textContent = '+';
 
+    const settingsRow = document.getElementById('prompt-textbox-settings');
+    if (settingsRow) {
+        let addGrid = settingsRow.querySelector('.prompt-add-grid');
+        if (!addGrid) {
+            addGrid = document.createElement('div');
+            addGrid.className = 'prompt-add-grid';
+            addGrid.dataset.layoutNoEmptyDrag = 'true';
+            settingsRow.insertBefore(addGrid, settingsRow.firstChild);
+        }
+        addGrid.appendChild(addButton);
+    } else {
+        bar.appendChild(addButton);
+    }
+
     const chips = document.createElement('div');
     chips.className = 'prompt-view-tags-chips';
+    chips.dataset.layoutNoEmptyDrag = 'true';
+    bar.dataset.layoutNoEmptyDrag = 'true';
 
-    bar.append(addButton, chips);
+    bar.appendChild(chips);
     container.appendChild(bar);
 
     let items = normalizeViewTagItems(globalThis.globalSettings?.view_tag_items);
+    let pickerPage = 'character';
+    let favFilter = false;
     let filterCategory = 'all';
     let dragFrom = -1;
     let activePicker = null;
@@ -422,6 +377,7 @@ export function setupViewTagBar(containerClass) {
     let editorTargetKey = null;
     /** When set, picker replaces this selection index instead of toggle-adding. */
     let replaceIndex = null;
+    let replaceCharacter = null;
 
     function mergedCatalog() {
         return mergeViewTagsCatalog(
@@ -472,14 +428,20 @@ export function setupViewTagBar(containerClass) {
         if (!activePicker?.isConnected) {
             return;
         }
-        const width = Math.max(bar.getBoundingClientRect().width, container.getBoundingClientRect().width);
-        positionFloating(activePicker, bar.getBoundingClientRect(), {
+        const promptBox = container.closest('#prompt-text-container') || container;
+        const width = Math.max(promptBox.getBoundingClientRect().width - 8, 280);
+        positionFloating(activePicker, addButton.getBoundingClientRect(), {
             width,
-            maxHeight: 360,
+            maxHeight: 720,
         });
     }
 
     function dismissOverlays() {
+        document.querySelectorAll('.prompt-character-oc-form').forEach((el) => {
+            el._autocomplete?.dispose?.();
+            el._autocomplete = null;
+        });
+        globalThis.characterChipBar?.hidePreview?.();
         closeFloating(activePicker);
         closeWeightEditor();
         if (typeof activeManual?._cleanupSuggest === 'function') {
@@ -489,33 +451,13 @@ export function setupViewTagBar(containerClass) {
         activePicker = null;
         activeManual = null;
         replaceIndex = null;
-    }
-
-    function appendCharacterChips() {
-        for (const info of collectCharacterChipInfos()) {
-            const chip = document.createElement('span');
-            chip.className = `prompt-view-tag-chip is-character ${info.roleClass || ''}`.trim();
-            chip.title = info.title;
-            chip.setAttribute('aria-label', info.title);
-
-            if (info.roleClass?.includes('is-character-left') || info.roleClass?.includes('is-character-right')) {
-                const badge = document.createElement('span');
-                badge.className = 'prompt-view-tag-chip-role';
-                badge.textContent = info.roleClass.includes('is-character-left') ? 'L' : 'R';
-                chip.appendChild(badge);
-            }
-
-            const label = document.createElement('span');
-            label.className = 'prompt-view-tag-chip-label';
-            label.textContent = formatCharacterChipText(info.name, info.weight);
-            chip.appendChild(label);
-            chips.appendChild(chip);
-        }
+        replaceCharacter = null;
     }
 
     function renderChips() {
         chips.replaceChildren();
         const addTitle = lang().view_tag_add || 'Add view tag';
+        addButton.textContent = lang().prompt_add_label || '+ Tag';
         addButton.title = addTitle;
         addButton.setAttribute('aria-label', addTitle);
 
@@ -561,6 +503,14 @@ export function setupViewTagBar(containerClass) {
                 openWeightEditor(index, chip);
             });
 
+            chip.addEventListener('contextmenu', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                pickerPage = 'tags';
+                filterCategory = item.category;
+                openPicker({ replaceIndex: index });
+            });
+
             chip.addEventListener('dragstart', (event) => {
                 dragFrom = index;
                 chip.classList.add('is-dragging');
@@ -599,36 +549,45 @@ export function setupViewTagBar(containerClass) {
                 }));
             }
         }
-
-        appendCharacterChips();
+        container.hidden = items.length === 0;
     }
 
-    function bindCharacterChipWatchers() {
-        const hosts = [
-            document.querySelector('.dropdown-character'),
-            document.querySelector('.dropdown-character-regional'),
-        ];
-        for (const host of hosts) {
-            if (!host || host.dataset.viewTagCharWatch === '1') {
-                continue;
-            }
-            host.dataset.viewTagCharWatch = '1';
-            host.addEventListener('blur', (event) => {
-                if (event.target?.classList?.contains('mydropdown-number-input')) {
-                    renderChips();
-                }
-            }, true);
+    function updateCharacterQuota() {
+        const el = document.querySelector('.prompt-view-tags-picker .prompt-character-quota');
+        if (!el) {
+            return;
         }
+        const L = lang();
+        const regional = Boolean(globalThis.globalSettings?.regional_condition);
+        if (regional) {
+            const sides = globalThis.characterSlots?.getRegional?.() || { left: [], right: [] };
+            el.classList.remove('is-warn');
+            el.textContent = (L.character_quota_regional || 'L {0}/{1} · R {2}/{3}')
+                .replace('{0}', String(sides.left.length))
+                .replace('{1}', '2')
+                .replace('{2}', String(sides.right.length))
+                .replace('{3}', '2');
+            return;
+        }
+        const count = globalThis.characterSlots?.getNormal?.()?.length || 0;
+        el.classList.remove('is-warn');
+        el.textContent = (L.character_quota_normal || '{0} / {1}')
+            .replace('{0}', String(count))
+            .replace('{1}', '4');
     }
 
     function openWeightEditor(index, anchor) {
-        dismissOverlays();
         const item = items[index];
         if (!item) {
+            dismissOverlays();
             return;
         }
-
         const targetKey = itemKey(item);
+        if (activeEditor?.isConnected && editorTargetKey === targetKey) {
+            closeWeightEditor();
+            return;
+        }
+        dismissOverlays();
         const editor = document.createElement('div');
         editor.className = `prompt-view-tags-editor cat-${categoryClass(item.category)}`;
         activeEditor = editor;
@@ -871,9 +830,14 @@ export function setupViewTagBar(containerClass) {
     }
 
     function openPicker(options = {}) {
+        const lockedSide = options.side === 'left' || options.side === 'right' ? options.side : '';
         const keepReplace = Number.isInteger(options.replaceIndex) ? options.replaceIndex : null;
+        const keepCharacterReplace = Number.isInteger(options.characterReplaceIndex)
+            ? { side: options.characterReplaceSide, index: options.characterReplaceIndex }
+            : null;
         dismissOverlays();
         replaceIndex = keepReplace;
+        replaceCharacter = keepCharacterReplace;
         if (replaceIndex != null && (replaceIndex < 0 || replaceIndex >= items.length)) {
             replaceIndex = null;
         }
@@ -884,16 +848,65 @@ export function setupViewTagBar(containerClass) {
         }
         activePicker = picker;
 
+        if (pickerPage === 'character' && filterCategory !== '__character' && filterCategory !== '__oc') {
+            filterCategory = '__character';
+        }
+        if (pickerPage === 'tags' && (filterCategory === '__character' || filterCategory === '__oc')) {
+            filterCategory = 'all';
+        }
+
         const search = document.createElement('input');
         search.type = 'search';
         search.className = 'prompt-view-tags-search';
         search.placeholder = lang().view_tag_search || 'Search tags…';
 
+        const pages = document.createElement('div');
+        pages.className = 'prompt-picker-pages';
+        const characterPageBtn = document.createElement('button');
+        characterPageBtn.type = 'button';
+        characterPageBtn.className = 'prompt-picker-page';
+        characterPageBtn.textContent = lang().picker_page_character || 'Characters';
+        const tagsPageBtn = document.createElement('button');
+        tagsPageBtn.type = 'button';
+        tagsPageBtn.className = 'prompt-picker-page';
+        tagsPageBtn.textContent = lang().picker_page_tags || 'Tags';
+        pages.append(characterPageBtn, tagsPageBtn);
+
         const tabs = document.createElement('div');
         tabs.className = 'prompt-view-tags-tabs';
 
+        let pickerSide = lockedSide || 'left';
+        const sideRow = document.createElement('div');
+        sideRow.className = 'prompt-view-tags-tabs prompt-character-side-tabs';
+        sideRow.hidden = true;
+        const count = document.createElement('div');
+        count.className = 'prompt-character-picker-count';
+        count.hidden = true;
+        const favSwitch = document.createElement('button');
+        favSwitch.type = 'button';
+        favSwitch.className = 'prompt-fav-switch';
+        const favTrack = document.createElement('span');
+        favTrack.className = 'prompt-fav-switch-track';
+        const favKnob = document.createElement('span');
+        favKnob.className = 'prompt-fav-switch-knob';
+        favTrack.appendChild(favKnob);
+        const favLabel = document.createElement('span');
+        favLabel.textContent = lang().character_fav_only || 'Favorites';
+        favSwitch.append(favTrack, favLabel);
+        const quota = document.createElement('div');
+        quota.className = 'prompt-character-quota';
+        const tabline = document.createElement('div');
+        tabline.className = 'prompt-picker-tabline';
+        tabline.append(tabs, favSwitch, quota);
+
         const list = document.createElement('div');
         list.className = 'prompt-view-tags-list';
+        list._count = count;
+
+        const ocForm = document.createElement('div');
+        ocForm.className = 'prompt-character-oc-form';
+        ocForm.hidden = true;
+        globalThis.characterChipBar?.mountOcForm?.(ocForm, () => renderList());
 
         const footer = document.createElement('div');
         footer.className = 'prompt-view-tags-footer';
@@ -903,20 +916,42 @@ export function setupViewTagBar(containerClass) {
         manualBtn.textContent = lang().view_tag_manual_add || 'Add custom tag…';
         footer.appendChild(manualBtn);
 
+        function setPickerPage(page) {
+            globalThis.characterChipBar?.hidePreview?.();
+            pickerPage = page === 'tags' ? 'tags' : 'character';
+            if (pickerPage === 'character') {
+                if (filterCategory !== '__character' && filterCategory !== '__oc') {
+                    filterCategory = '__character';
+                }
+            } else if (filterCategory === '__character' || filterCategory === '__oc') {
+                filterCategory = 'all';
+            }
+            rebuildTabs();
+            renderList();
+        }
+
         function rebuildTabs() {
             tabs.replaceChildren();
+            characterPageBtn.classList.toggle('is-on', pickerPage === 'character');
+            tagsPageBtn.classList.toggle('is-on', pickerPage === 'tags');
             const catalog = mergedCatalog();
-            const tabDefs = [
-                { id: 'all', label: lang().view_tag_all || 'All' },
-                ...catalogCategoryKeys(catalog).map((id) => ({ id, label: categoryLabel(id) })),
-            ];
+            const tabDefs = pickerPage === 'character'
+                ? [
+                    { id: '__character', label: lang().character_add || 'Character' },
+                    { id: '__oc', label: lang().character_add_oc || 'OC' },
+                ]
+                : [
+                    { id: 'all', label: lang().view_tag_all || 'All' },
+                    ...catalogCategoryKeys(catalog).map((id) => ({ id, label: categoryLabel(id) })),
+                ];
             for (const tab of tabDefs) {
                 const button = document.createElement('button');
                 button.type = 'button';
-                const catClass = tab.id === 'all' ? '' : ` cat-${categoryClass(tab.id)}`;
+                const catalogTab = tab.id !== 'all' && tab.id !== '__character' && tab.id !== '__oc';
+                const catClass = catalogTab ? ` cat-${categoryClass(tab.id)}` : '';
                 button.className = `prompt-view-tags-tab${catClass}${filterCategory === tab.id ? ' is-on' : ''}`;
                 button.textContent = tab.label;
-                if (tab.id !== 'all') {
+                if (catalogTab) {
                     applyCategoryTone(button, tab.id, 'tab');
                 }
                 button.addEventListener('click', () => {
@@ -999,7 +1034,8 @@ export function setupViewTagBar(containerClass) {
         function appendTagOption(category, tag, query) {
             const tagMatch = !query || tag.toLowerCase().includes(query);
             const aliasKey = tag.toLowerCase().replaceAll(' ', '_');
-            const cachedAlias = aliasCache.get(aliasKey) || '';
+            const rawCached = aliasCache.get(aliasKey) || '';
+            const cachedAlias = rawCached && (uiIsZh() || !isCjkText(rawCached)) ? rawCached : '';
             const cachedAliasMatch = Boolean(query && cachedAlias?.toLowerCase().includes(query));
             if (query && !tagMatch && aliasCache.has(aliasKey) && !cachedAliasMatch) {
                 return;
@@ -1025,6 +1061,9 @@ export function setupViewTagBar(containerClass) {
                 aliasEl.hidden = true;
             }
             selectBtn.appendChild(aliasEl);
+            const categoryPill = document.createElement('span');
+            applyCategoryPill(categoryPill, null);
+            selectBtn.appendChild(categoryPill);
 
             const selected = items.some((item) => (
                 !item.random
@@ -1074,13 +1113,19 @@ export function setupViewTagBar(containerClass) {
             }
 
             list.appendChild(row);
-            ignorePromise(lookupAlias(tag).then((alias) => {
+            ignorePromise(lookupPromptTag(tag).then((looked) => {
                 if (!row.isConnected) {
                     return;
                 }
+                applyCategoryPill(categoryPill, looked?.known ? looked.group : null);
+                const alias = listAliasText(looked, tag);
+                aliasCache.set(aliasKey, alias);
                 if (alias) {
                     aliasEl.textContent = alias;
                     aliasEl.hidden = false;
+                } else {
+                    aliasEl.textContent = '';
+                    aliasEl.hidden = true;
                 }
                 if (query) {
                     const aliasMatch = Boolean(alias?.toLowerCase().includes(query));
@@ -1089,9 +1134,65 @@ export function setupViewTagBar(containerClass) {
             }));
         }
 
+        function renderSideSwitch() {
+            sideRow.replaceChildren();
+            const regional = Boolean(globalThis.globalSettings?.regional_condition);
+            const characterPage = filterCategory === '__character' || filterCategory === '__oc';
+            sideRow.hidden = Boolean(lockedSide) || !(regional && characterPage);
+            if (sideRow.hidden) {
+                return;
+            }
+            const L = lang();
+            for (const side of ['left', 'right']) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = `prompt-view-tags-tab${pickerSide === side ? ' is-on' : ''}`;
+                button.textContent = side === 'left'
+                    ? (L.regional_character_left || 'Left')
+                    : (L.regional_character_right || 'Right');
+                button.addEventListener('click', () => {
+                    pickerSide = side;
+                    renderList();
+                });
+                sideRow.appendChild(button);
+            }
+        }
+
+        // eslint-disable-next-line sonarjs/cognitive-complexity
         function renderList() {
+            globalThis.characterChipBar?.hidePreview?.();
             list.replaceChildren();
             const query = (search.value || '').trim().toLowerCase();
+            const characterPage = filterCategory === '__character' || filterCategory === '__oc';
+            list.classList.toggle('is-character-page', characterPage);
+            footer.hidden = characterPage;
+            favSwitch.hidden = !characterPage;
+            quota.hidden = !characterPage;
+            favSwitch.classList.toggle('is-on', favFilter);
+            favSwitch.setAttribute('aria-pressed', favFilter ? 'true' : 'false');
+            favLabel.textContent = lang().character_fav_only || 'Favorites';
+            updateCharacterQuota();
+            ocForm.hidden = filterCategory !== '__oc';
+            if (!characterPage) {
+                search.placeholder = lang().view_tag_search || 'Search tags…';
+            } else if (filterCategory === '__oc') {
+                search.placeholder = lang().character_oc_name || 'Name';
+            } else {
+                search.placeholder = lang().character_search || 'Search characters…';
+            }
+            renderSideSwitch();
+            if (characterPage) {
+                const side = globalThis.globalSettings?.regional_condition ? pickerSide : 'normal';
+                globalThis.characterChipBar?.fillCatalog?.(list, {
+                    mode: filterCategory === '__oc' ? 'oc' : 'character',
+                    side,
+                    query: search.value,
+                    favOnly: favFilter,
+                    replaceIndex: replaceCharacter?.side === side ? replaceCharacter.index : null,
+                });
+                requestAnimationFrame(() => repositionActivePicker());
+                return;
+            }
             const catalog = mergedCatalog();
             const categories = filterCategory === 'all'
                 ? catalogCategoryKeys(catalog)
@@ -1115,25 +1216,40 @@ export function setupViewTagBar(containerClass) {
             requestAnimationFrame(() => repositionActivePicker());
         }
 
+        favSwitch.addEventListener('click', (event) => {
+            event.preventDefault();
+            favFilter = !favFilter;
+            renderList();
+        });
+        characterPageBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            setPickerPage('character');
+        });
+        tagsPageBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            setPickerPage('tags');
+        });
         search.addEventListener('input', () => renderList());
         manualBtn.addEventListener('click', (event) => {
             event.preventDefault();
-            openManualAdd();
+            openManualAdd(manualBtn);
         });
 
-        picker.append(search, tabs, list, footer);
+        picker.append(pages, search, tabline, sideRow, list, ocForm, footer);
         document.body.appendChild(picker);
         rebuildTabs();
         renderList();
         repositionActivePicker();
         requestAnimationFrame(() => repositionActivePicker());
-        search.focus();
 
         const onDoc = (event) => {
             if (isDialogOpen()) {
                 return;
             }
-            if (picker.contains(event.target) || addButton.contains(event.target) || activeManual?.contains(event.target)) {
+            const hoverPanel = document.getElementById('prompt-character-hover');
+            const suggest = event.target instanceof Element
+                && event.target.closest('.prompt-view-tags-suggest, .prompt-pinned-tag-suggest');
+            if (suggest || picker.contains(event.target) || addButton.contains(event.target) || activeManual?.contains(event.target) || hoverPanel?.contains(event.target)) {
                 return;
             }
             dismissOverlays();
@@ -1157,10 +1273,7 @@ export function setupViewTagBar(containerClass) {
         return null;
     }
 
-    function openManualAdd() {
-        // Avoid stacking on the picker list.
-        closeFloating(activePicker);
-        activePicker = null;
+    function openManualAdd(anchorBtn) {
         if (typeof activeManual?._cleanupSuggest === 'function') {
             activeManual._cleanupSuggest();
         }
@@ -1182,11 +1295,6 @@ export function setupViewTagBar(containerClass) {
         input.className = 'prompt-view-tags-manual-input';
         input.placeholder = lang().view_tag_manual_placeholder || 'Type a tag…';
         inputWrap.appendChild(input);
-        // Host on body so the list is not clipped by the manual panel scrollbar.
-        const suggestBox = document.createElement('div');
-        suggestBox.className = 'prompt-view-tags-suggest';
-        suggestBox.hidden = true;
-        document.body.appendChild(suggestBox);
 
         const categoryWrap = document.createElement('div');
         categoryWrap.className = 'prompt-view-tags-editor-field is-full';
@@ -1241,75 +1349,37 @@ export function setupViewTagBar(containerClass) {
 
         panel.append(heading, inputWrap, categoryWrap, actions);
         document.body.appendChild(panel);
-        positionFloating(panel, bar.getBoundingClientRect(), {
-            width: Math.min(360, Math.max(280, container.getBoundingClientRect().width)),
-            maxHeight: 420,
-        });
-        panel.style.zIndex = '10003';
-
-        const hideSuggestions = () => {
-            suggestBox.hidden = true;
-            suggestBox.replaceChildren();
-        };
-
-        const positionSuggestBox = () => {
-            if (suggestBox.hidden) {
+        const placeManualPanel = () => {
+            if (!anchorBtn?.isConnected) {
                 return;
             }
-            const rect = input.getBoundingClientRect();
-            const width = Math.max(rect.width, 220);
-            positionFloating(suggestBox, rect, {
-                width,
-                maxHeight: Math.min(240, Math.floor(globalThis.innerHeight * 0.4)),
-            });
-            suggestBox.style.zIndex = '10004';
+            const pickerRect = activePicker?.isConnected ? activePicker.getBoundingClientRect() : null;
+            const btnRect = anchorBtn.getBoundingClientRect();
+            const gap = 8;
+            const left = (pickerRect?.left ?? btnRect.left) + 8;
+            const width = Math.max(240, (pickerRect?.width ?? btnRect.width) - 16);
+            const spaceAbove = btnRect.top - (pickerRect?.top ?? 8) - gap;
+            const maxHeight = Math.max(160, spaceAbove - 8);
+            panel.style.position = 'fixed';
+            panel.style.margin = '0';
+            panel.style.right = 'auto';
+            panel.style.bottom = 'auto';
+            panel.style.left = `${left}px`;
+            panel.style.width = `${width}px`;
+            panel.style.zIndex = '10005';
+            panel.style.pointerEvents = 'auto';
+            panel.style.maxHeight = `${maxHeight}px`;
+            panel.style.overflow = 'auto';
+            const height = Math.min(panel.offsetHeight || maxHeight, maxHeight);
+            const top = Math.max((pickerRect?.top ?? 8) + 8, btnRect.top - gap - height);
+            panel.style.top = `${top}px`;
         };
+        placeManualPanel();
+        requestAnimationFrame(placeManualPanel);
 
-        const renderSuggestions = (suggestions) => {
-            suggestBox.replaceChildren();
-            if (!suggestions.length) {
-                hideSuggestions();
-                return;
-            }
-            for (const item of suggestions) {
-                const row = document.createElement('button');
-                row.type = 'button';
-                row.className = 'prompt-view-tags-suggest-item';
-                row.innerHTML = item.html;
-                row.title = item.plain;
-                row.addEventListener('click', (event) => {
-                    event.preventDefault();
-                    input.value = toStoredTag(item.prompt);
-                    hideSuggestions();
-                    input.focus();
-                });
-                suggestBox.appendChild(row);
-            }
-            suggestBox.hidden = false;
-            positionSuggestBox();
-            requestAnimationFrame(() => positionSuggestBox());
-        };
-
-        const onSuggest = debounce(async () => {
-            // Search uses underscores; the input itself keeps spaces.
-            const suggestions = await fetchTagSuggestions(input.value);
-            if (activeManual !== panel) {
-                return;
-            }
-            renderSuggestions(suggestions);
-        }, 80);
-
-        input.addEventListener('input', onSuggest);
-
-        const onSuggestReposition = () => positionSuggestBox();
-        globalThis.addEventListener('resize', onSuggestReposition);
-        globalThis.addEventListener('scroll', onSuggestReposition, true);
-
+        const autocomplete = attachEditorAutocomplete(input, panel);
         const cleanupSuggest = () => {
-            hideSuggestions();
-            suggestBox.remove();
-            globalThis.removeEventListener('resize', onSuggestReposition);
-            globalThis.removeEventListener('scroll', onSuggestReposition, true);
+            autocomplete.dispose();
             panel._cleanupSuggest = null;
         };
         panel._cleanupSuggest = cleanupSuggest;
@@ -1320,11 +1390,15 @@ export function setupViewTagBar(containerClass) {
             activeManual = null;
         };
 
-        cancelBtn.addEventListener('click', () => {
+        cancelBtn.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
             closeManual();
         });
 
-        saveBtn.addEventListener('click', async () => {
+        saveBtn.addEventListener('click', async (event) => {
+            event.preventDefault();
+            event.stopPropagation();
             const text = toStoredTag(input.value);
             if (!text) {
                 input.focus();
@@ -1374,10 +1448,12 @@ export function setupViewTagBar(containerClass) {
             if (isDialogOpen()) {
                 return;
             }
+            const target = event.target;
             if (
-                panel.contains(event.target)
-                || suggestBox.contains(event.target)
-                || addButton.contains(event.target)
+                panel.contains(target)
+                || addButton.contains(target)
+                || activePicker?.contains(target)
+                || (target instanceof Element && target.closest('.prompt-view-tags-suggest, .prompt-pinned-tag-suggest'))
             ) {
                 return;
             }
@@ -1385,7 +1461,7 @@ export function setupViewTagBar(containerClass) {
         };
         document.addEventListener('pointerdown', onDoc, true);
         panel._onDoc = onDoc;
-        input.focus();
+        input.focus({ preventScroll: true });
     }
 
     addButton.addEventListener('click', (event) => {
@@ -1397,7 +1473,6 @@ export function setupViewTagBar(containerClass) {
         openPicker();
     });
 
-    bindCharacterChipWatchers();
     renderChips();
 
     return {
@@ -1422,12 +1497,38 @@ export function setupViewTagBar(containerClass) {
                 && !items.some((item) => itemKey(item) === editorTargetKey)) {
                 closeWeightEditor();
             }
-            bindCharacterChipWatchers();
             renderChips();
         },
         syncCharacters() {
-            bindCharacterChipWatchers();
-            renderChips();
+            globalThis.characterChipBar?.refresh?.();
+        },
+        closePicker() {
+            dismissOverlays();
+        },
+        updateCharacterQuota,
+        showCharacterQuotaWarning(text) {
+            const el = document.querySelector('.prompt-view-tags-picker .prompt-character-quota');
+            if (!el) {
+                return;
+            }
+            el.hidden = false;
+            el.textContent = text || '';
+            el.classList.add('is-warn');
+        },
+        openCharacterPicker(side, { slotIndex, type } = {}) {
+            if (!['normal', 'left', 'right'].includes(side)) {
+                return;
+            }
+            pickerPage = 'character';
+            filterCategory = isOcSlotType(type) ? '__oc' : '__character';
+            openPicker({
+                side,
+                characterReplaceSide: side,
+                characterReplaceIndex: Number.isInteger(slotIndex) ? slotIndex : null,
+            });
+        },
+        repositionPicker() {
+            repositionActivePicker();
         },
         updateLanguage() {
             renderChips();

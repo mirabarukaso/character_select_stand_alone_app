@@ -13,7 +13,9 @@ import { setupRightClickMenu } from '../renderer/components/myRightClickMenu.js'
 import { initWebSocket, isSecuredConnection, isSaacReadonlyClient, sendWebSocketMessage, registerCallback } from './front/wsRequest.js';
 import { flushSlots } from '../renderer/slots/slotsManager.js';
 import { set_prompt_textBox_Heights } from '../renderer/components/componentsManager.js';
-import { setupHeader, setupLeftRight, createGenerate, createPrompt, createHifixRefiner, createRegional, createAI } from '../renderer.js';
+import { setupHeader, setupLeftRight, createGenerate, createPrompt, createHifixRefiner, createRegional, createAI, showCharacterPickerHint } from '../renderer.js';
+import { installCharacterSlotStore } from '../renderer/prompt/characterSlots.js';
+import { applyOcCatalog } from '../renderer/prompt/ocUser.js';
 import { flushAiPromptNotice } from '../renderer/aiPromptPanel.js';
 import { SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } from '../types.js';
 
@@ -105,6 +107,8 @@ async function init() {
             //characterThumb: cachedFiles.characterThumb,
             characterList: cachedFiles.characters,
             ocList: cachedFiles.ocCharacters,
+            ocListBuiltin: cachedFiles.ocCharacters,
+            ocUser: globalThis.globalSettings?.oc_user || cachedFiles.ocUser || {},
             viewTags: cachedFiles.viewTags,
             viewTagsUser: globalThis.globalSettings?.view_tags_user
                 || cachedFiles.viewTagsUser
@@ -133,6 +137,8 @@ async function init() {
         globalThis.cachedFiles.aDetailerList = await sendWebSocketMessage({ type: 'API', method: 'getADetailerList', params: [SETTINGS.api_interface] });
         globalThis.cachedFiles.ONNXList = await sendWebSocketMessage({ type: 'API', method: 'getONNXList', params: [SETTINGS.api_interface] });
 
+        applyOcCatalog(cachedFiles.ocCharacters, globalThis.globalSettings?.oc_user || cachedFiles.ocUser);
+        installCharacterSlotStore();
         globalThis.cachedFiles.characterListArray = Object.entries(FILES.characterList);
         globalThis.cachedFiles.ocListArray = Object.entries(FILES.ocList);
         globalThis.cachedFiles.imageTaggerModels = await sendWebSocketMessage({ type: 'API', method: 'getImageTaggerModels' });
@@ -205,6 +211,7 @@ async function init() {
 
         // set prompt textBox heights
         set_prompt_textBox_Heights();
+        showCharacterPickerHint();
 
         globalThis.globalSettings.lastLoadedSettings = `settings`;
     } catch (error) {

@@ -9,6 +9,7 @@ import {
     normalizeViewTagsUser,
     saveViewTagsUserToDisk,
 } from './prompt/viewTagsUserStore.js';
+import { loadOcUserFromDisk, saveOcUserToDisk } from './prompt/ocUserStore.js';
 import {
     loadPromptTagStylesFromDisk,
     normalizePromptTagStyles,
@@ -53,6 +54,27 @@ function saveViewTagsUser(raw) {
     return true;
 }
 
+function getOcUser() {
+    const settings = getGlobalSettings();
+    if (settings?.oc_user && typeof settings.oc_user === 'object') {
+        return structuredClone(settings.oc_user);
+    }
+    return structuredClone(loadOcUserFromDisk());
+}
+
+function saveOcUser(raw) {
+    const builtinNames = Object.keys(cachedOCCharacter || {});
+    const result = saveOcUserToDisk(raw, builtinNames);
+    if (!result?.ok) {
+        return result;
+    }
+    const settings = getGlobalSettings();
+    if (settings) {
+        settings.oc_user = structuredClone(result.catalog);
+    }
+    return result;
+}
+
 function hydrateViewTagsUserFromDisk() {
     const catalog = loadViewTagsUserFromDisk();
     syncViewTagsUserToSettings(catalog);
@@ -65,6 +87,23 @@ function getPromptTagStyles() {
 
 function savePromptTagStyles(raw) {
     return savePromptTagStylesToDisk(raw);
+}
+
+function sortCharacterCatalog(map) {
+    const entries = Object.entries(map || {});
+    entries.sort((a, b) => {
+        const byTag = String(a[1] || a[0]).localeCompare(String(b[1] || b[0]), 'en', { sensitivity: 'base' });
+        if (byTag !== 0) {
+            return byTag;
+        }
+        return String(a[0]).localeCompare(String(b[0]), 'en', { sensitivity: 'base' });
+    });
+    for (const key of Object.keys(map)) {
+        delete map[key];
+    }
+    for (const [key, value] of entries) {
+        map[key] = value;
+    }
 }
 
 function loadFileEx(saveDir, fileName, dataPointer)
@@ -121,6 +160,9 @@ function setupCachedFiles(thumbSelect) {
 
     const thumb = loadFileEx('data', thumb_name, cachedCharacterThumb);
     const characters = loadFileEx('data', characters_name, cachedCharacter);
+    if (characters) {
+        sortCharacterCatalog(cachedCharacter);
+    }
     const character_tag_assist = loadFileEx('data', tag_assist_name, cachedTagAssist);
 
     const language = loadFileEx('data', 'language.json', cachedLanguages);        
@@ -141,6 +183,7 @@ function setupCachedFiles(thumbSelect) {
             ocCharacters: cachedOCCharacter,
             viewTags: cachedViewTags,
             viewTagsUser: getViewTagsUser(),
+            ocUser: getOcUser(),
             tagAssist: cachedTagAssist,
             loadingWait: cachedLoadingWait,
             loadingFailed: cachedLoadingFailed,
@@ -150,6 +193,8 @@ function setupCachedFiles(thumbSelect) {
 
     ipcMain.handle('get-view-tags-user', async () => getViewTagsUser());
     ipcMain.handle('save-view-tags-user', async (event, payload) => saveViewTagsUser(payload));
+    ipcMain.handle('get-oc-user', async () => getOcUser());
+    ipcMain.handle('save-oc-user', async (event, payload) => saveOcUser(payload));
     ipcMain.handle('get-prompt-tag-styles', async () => getPromptTagStyles());
     ipcMain.handle('save-prompt-tag-styles', async (event, payload) => savePromptTagStyles(payload));
 
@@ -170,6 +215,7 @@ function getCachedFiles() {
         ocCharacters: cachedOCCharacter,
         viewTags: cachedViewTags,
         viewTagsUser: getViewTagsUser(),
+        ocUser: getOcUser(),
         tagAssist: cachedTagAssist,
         loadingWait: cachedLoadingWait,
         loadingFailed: cachedLoadingFailed,
@@ -185,6 +231,7 @@ function getCachedFilesWithoutThumb() {
         ocCharacters: cachedOCCharacter,
         viewTags: cachedViewTags,
         viewTagsUser: getViewTagsUser(),
+        ocUser: getOcUser(),
         tagAssist: cachedTagAssist,
         loadingWait: cachedLoadingWait,
         loadingFailed: cachedLoadingFailed,
@@ -239,6 +286,9 @@ async function updateCharacterThumb(thumbSelect, options = {}) {
 
     const thumb = loadFileEx('data', thumb_name, temp_cachedCharacterThumb);
     const characters = loadFileEx('data', characters_name, temp_cachedCharacter);
+    if (characters) {
+        sortCharacterCatalog(temp_cachedCharacter);
+    }
     const character_tag_assist = loadFileEx('data', tag_assist_name, temp_cachedTagAssist);
 
     const success = thumb && characters && character_tag_assist;
@@ -262,6 +312,8 @@ export {
     updateCharacterThumb,
     getViewTagsUser,
     saveViewTagsUser,
+    getOcUser,
+    saveOcUser,
     hydrateViewTagsUserFromDisk,
     getPromptTagStyles,
     savePromptTagStyles,
