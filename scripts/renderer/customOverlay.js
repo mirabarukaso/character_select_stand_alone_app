@@ -361,7 +361,7 @@ export function setupButtonOverlay() {
     minimizeButton.addEventListener('click', (e) => {
         e.stopPropagation();
         setMinimized(!isMinimized);
-        persistButtonOverlayMinimized();
+        void persistButtonOverlayMinimized();
     });
 
     function movePreviewControls(target) {
@@ -813,6 +813,8 @@ function createErrorOverlay(errorMessage, copyMessage) {
             document.getElementById('cg-error-overlay').remove();
         }
     });
+    const errorImage = overlay.querySelector('.cg-error-content img');
+    if (errorImage) errorImage.draggable = false;
     overlay.style.width = 'fit-content';
     overlay.style.minWidth = '200px';
     overlay.style.maxWidth = 'min(1000px, 90vw)';
@@ -846,6 +848,8 @@ function createLoadingOverlay(loadingMessage, elapsedTimePrefix, elapsedTimeSuff
     });
     overlay.style.zIndex = '10001';
     overlay.style.pointerEvents = 'auto';
+    const loadingImage = overlay.querySelector('#cg-loading-overlay-image');
+    if (loadingImage) loadingImage.draggable = false;
 
     const savedPosition = JSON.parse(localStorage.getItem('overlayPosition') || '{}');
     const buttonOverlay = document.getElementById('cg-button-overlay');

@@ -267,7 +267,7 @@ export function getTabLabelHint(panelId) {
 const TAB_ENABLE_SWITCH = {
     'highres-fix': '.generate-hires-fix input',
     'refiner': '.generate-refiner input',
-    'regional-condition': '.regional-condition-trigger-dummy input',
+    'regional-condition': '.regional-condition-trigger input',
     'bounding': '.bounding-enable input',
     'controlnet': '.generate-controlnet input',
     'adetailer': '.generate-adetailer input',

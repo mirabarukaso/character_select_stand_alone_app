@@ -583,6 +583,44 @@ export function setupCharacterChipBar() {
         return null;
     }
 
+    const mirrorAnchor = document.querySelector('.character-mirror-toggle');
+    let mirrorPinned = false;
+    let mirrorHideTimer = 0;
+    const mirrorPanel = document.createElement('div');
+    mirrorPanel.id = 'character-mirror-panel';
+    mirrorPanel.className = 'character-mirror-panel';
+    mirrorPanel.hidden = true;
+    mirrorPanel.setAttribute('role', 'region');
+    mirrorPanel.setAttribute('aria-label', lang().character_mirror_title || 'Character Mirror');
+    mirrorPanel.dataset.layoutNoEmptyDrag = 'true';
+    if (mirrorAnchor) {
+        document.body.appendChild(mirrorPanel);
+    } else {
+        console.warn(CAT, 'Character mirror anchor missing');
+    }
+
+    const mirrorCheckbox = mirrorAnchor
+        ? setupCheckbox(
+            'character-mirror-toggle',
+            lang().picker_page_character || 'Characters',
+            false,
+            true,
+            (checked) => {
+                mirrorPinned = checked;
+                if (checked) {
+                    openMirrorMenu();
+                } else {
+                    scheduleMirrorHide();
+                }
+            }
+        )
+        : null;
+    const mirrorInput = mirrorAnchor?.querySelector('.myCheckbox-character-mirror-toggle-input');
+    mirrorInput?.setAttribute('aria-label', lang().picker_page_character || 'Characters');
+    mirrorInput?.setAttribute('aria-controls', mirrorPanel.id);
+    mirrorInput?.setAttribute('aria-expanded', 'false');
+    mirrorAnchor?.setAttribute('data-layout-no-empty-drag', 'true');
+
     const row = document.createElement('div');
     row.className = 'prompt-character-row';
     row.dataset.layoutNoEmptyDrag = 'true';
@@ -625,6 +663,12 @@ export function setupCharacterChipBar() {
         editor = null;
     }
 
+    function characterChipCopies(side, index) {
+        return document.querySelectorAll(
+            `.prompt-view-tag-chip.is-character[data-slot-side="${side}"][data-slot-index="${index}"]`
+        );
+    }
+
     function openWeight(side, index, anchor) {
         const slotKey = `${side}:${index}`;
         if (editor?.isConnected && editor._slotKey === slotKey) {
@@ -641,6 +685,7 @@ export function setupCharacterChipBar() {
         const panel = document.createElement('div');
         panel.className = 'prompt-view-tags-editor';
         panel._slotKey = slotKey;
+        panel._characterMirrorAnchor = Boolean(anchor.closest('.character-mirror-panel'));
         editor = panel;
         const heading = document.createElement('div');
         heading.className = 'prompt-view-tags-editor-heading';
@@ -673,7 +718,9 @@ export function setupCharacterChipBar() {
                 globalThis.characterSlots?.setOcPrompt(side, index, ocInput.value);
                 const live = globalThis.characterSlots?.slotsFor(side)?.[index];
                 if (live) {
-                    syncOcEditedMark(anchor, live);
+                    for (const chip of characterChipCopies(side, index)) {
+                        syncOcEditedMark(chip, live);
+                    }
                 }
             });
             panel._autocomplete = attachEditorAutocomplete(ocInput, panel);
@@ -685,7 +732,9 @@ export function setupCharacterChipBar() {
             true,
             (checked) => {
                 globalThis.characterSlots?.setEnabled(side, index, checked);
-                anchor.classList.toggle('is-disabled', checked === false);
+                for (const chip of characterChipCopies(side, index)) {
+                    chip.classList.toggle('is-disabled', checked === false);
+                }
             }
         );
         setupSlider(
@@ -695,10 +744,13 @@ export function setupCharacterChipBar() {
             (value) => {
                 globalThis.characterSlots?.setWeight(side, index, value);
                 const live = globalThis.characterSlots?.slotsFor(side)?.[index];
-                const chip = anchor.isConnected ? anchor : null;
-                const label = chip?.querySelector('.prompt-view-tag-chip-label');
-                if (label && live) {
-                    label.textContent = chipText(live);
+                if (live) {
+                    for (const chip of characterChipCopies(side, index)) {
+                        const label = chip.querySelector('.prompt-view-tag-chip-label');
+                        if (label) {
+                            label.textContent = chipText(live);
+                        }
+                    }
                 }
             }
         );
@@ -1311,7 +1363,7 @@ export function setupCharacterChipBar() {
         }
     }
 
-    function renderHost(host, side) {
+    function renderHost(host, side, { preview = true } = {}) {
         host.replaceChildren();
         const L = lang();
         const regional = Boolean(globalThis.globalSettings?.regional_condition);
@@ -1338,6 +1390,8 @@ export function setupCharacterChipBar() {
             const disabledClass = slot.enabled === false ? ' is-disabled' : '';
             const ocChip = slot.type === 'oc' || slot.type === 'random_oc_all' || slot.type === 'random_oc_fav';
             chip.className = `prompt-view-tag-chip is-character ${role}${ocChip ? ' is-character-oc' : ''}${disabledClass}`;
+            chip.dataset.slotSide = side;
+            chip.dataset.slotIndex = String(index);
             chip.draggable = true;
             if (selected?.side === side && selected?.index === index) {
                 chip.classList.add('is-selected');
@@ -1384,16 +1438,19 @@ export function setupCharacterChipBar() {
                 globalThis.viewTagBar?.openCharacterPicker?.(side, {
                     slotIndex: index,
                     type: slot.type,
+                    anchor: mirrorPanel.contains(chip) ? mirrorAnchor : chip,
                 });
             });
-            chip.addEventListener('pointerenter', () => showHover(chip, slot, { compact: true, side }));
-            chip.addEventListener('pointerleave', (event) => {
-                const panel = document.getElementById('prompt-character-hover');
-                if (panel && event.relatedTarget instanceof Node && panel.contains(event.relatedTarget)) {
-                    return;
-                }
-                hideHover();
-            });
+            if (preview) {
+                chip.addEventListener('pointerenter', () => showHover(chip, slot, { compact: true, side }));
+                chip.addEventListener('pointerleave', (event) => {
+                    const panel = document.getElementById('prompt-character-hover');
+                    if (panel && event.relatedTarget instanceof Node && panel.contains(event.relatedTarget)) {
+                        return;
+                    }
+                    hideHover();
+                });
+            }
             chip.addEventListener('dragstart', (event) => {
                 if (chip.querySelector('.prompt-character-chip-star.is-holding')) {
                     event.preventDefault();
@@ -1431,6 +1488,155 @@ export function setupCharacterChipBar() {
         });
     }
 
+    function renderMirrorMenu() {
+        if (!mirrorAnchor) {
+            return;
+        }
+        mirrorPanel.replaceChildren();
+        const heading = document.createElement('div');
+        heading.className = 'character-mirror-heading';
+        heading.textContent = lang().character_mirror_title || 'Character Mirror';
+        const hint = document.createElement('div');
+        hint.className = 'character-mirror-hint';
+        hint.textContent = lang().character_mirror_hint
+            || 'Click a tag to edit it; right-click a character or tag to replace it.';
+        mirrorPanel.append(heading, hint);
+
+        const regional = Boolean(globalThis.globalSettings?.regional_condition);
+        const addSection = (side, label) => {
+            const section = document.createElement('section');
+            section.className = 'character-mirror-section';
+            const sectionHeading = document.createElement('div');
+            sectionHeading.className = 'character-mirror-section-heading';
+            sectionHeading.textContent = label;
+            const host = document.createElement('div');
+            host.className = side === 'normal' ? 'prompt-character-inline' : 'prompt-character-side';
+            host.dataset.side = side;
+            host.dataset.layoutNoEmptyDrag = 'true';
+            renderHost(host, side, { preview: false });
+
+            const addButton = document.createElement('button');
+            addButton.type = 'button';
+            addButton.className = 'character-mirror-add';
+            addButton.textContent = '+';
+            addButton.title = lang().character_add || 'Character';
+            addButton.setAttribute('aria-label', addButton.title);
+            addButton.addEventListener('click', (event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                globalThis.viewTagBar?.openCharacterPicker?.(side, { anchor: mirrorAnchor });
+            });
+            if (label) {
+                section.appendChild(sectionHeading);
+            }
+            section.append(host, addButton);
+            mirrorPanel.appendChild(section);
+        };
+
+        if (regional) {
+            const L = lang();
+            addSection('left', L.regional_character_left || 'Left');
+            addSection('right', L.regional_character_right || 'Right');
+        } else {
+            addSection('normal', '');
+        }
+
+        const tagSection = document.createElement('section');
+        tagSection.className = 'character-mirror-section character-mirror-tag-section';
+        const tagHeading = document.createElement('div');
+        tagHeading.className = 'character-mirror-section-heading';
+        tagHeading.textContent = lang().view_tag_mirror_title || 'View Tags';
+        const tagHost = document.createElement('div');
+        tagHost.className = 'prompt-view-tags-chips character-mirror-tags';
+        tagHost.dataset.layoutNoEmptyDrag = 'true';
+        globalThis.viewTagBar?.renderMirrorTags?.(tagHost);
+
+        const addTagButton = document.createElement('button');
+        addTagButton.type = 'button';
+        addTagButton.className = 'character-mirror-add';
+        addTagButton.textContent = '+';
+        addTagButton.title = lang().view_tag_add || 'Add view tag';
+        addTagButton.setAttribute('aria-label', addTagButton.title);
+        addTagButton.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            globalThis.viewTagBar?.openMirrorPicker?.(mirrorAnchor);
+        });
+        tagSection.append(tagHeading, tagHost, addTagButton);
+        mirrorPanel.appendChild(tagSection);
+    }
+
+    function positionMirrorMenu() {
+        if (!mirrorAnchor || mirrorPanel.hidden) {
+            return;
+        }
+        const width = Math.max(160, Math.min(380, globalThis.innerWidth - 16));
+        positionFloating(mirrorPanel, mirrorAnchor.getBoundingClientRect(), { fixed: true, width });
+    }
+
+    function openMirrorMenu() {
+        if (!mirrorAnchor) {
+            return;
+        }
+        if (mirrorHideTimer) {
+            clearTimeout(mirrorHideTimer);
+            mirrorHideTimer = 0;
+        }
+        if (mirrorPanel.hidden) {
+            renderMirrorMenu();
+        }
+        mirrorPanel.hidden = false;
+        mirrorInput?.setAttribute('aria-expanded', 'true');
+        positionMirrorMenu();
+    }
+
+    function hideMirrorMenu() {
+        if (mirrorPinned) {
+            return;
+        }
+        mirrorPanel.hidden = true;
+        mirrorInput?.setAttribute('aria-expanded', 'false');
+    }
+
+    function scheduleMirrorHide() {
+        if (!mirrorAnchor || mirrorPinned) {
+            return;
+        }
+        if (mirrorHideTimer) {
+            clearTimeout(mirrorHideTimer);
+        }
+        mirrorHideTimer = setTimeout(() => {
+            mirrorHideTimer = 0;
+            const overAnchor = mirrorAnchor.matches(':hover');
+            const overPanel = mirrorPanel.matches(':hover');
+            if (!overAnchor && !overPanel) {
+                hideMirrorMenu();
+            }
+        }, 120);
+    }
+
+    mirrorAnchor?.addEventListener('pointerenter', openMirrorMenu);
+    mirrorAnchor?.addEventListener('pointerleave', scheduleMirrorHide);
+    mirrorPanel.addEventListener('pointerenter', () => {
+        if (mirrorHideTimer) {
+            clearTimeout(mirrorHideTimer);
+            mirrorHideTimer = 0;
+        }
+    });
+    mirrorPanel.addEventListener('pointerleave', scheduleMirrorHide);
+    mirrorPanel.addEventListener('keydown', (event) => {
+        if (event.key !== 'Escape' || !mirrorPinned) {
+            return;
+        }
+        event.preventDefault();
+        mirrorPinned = false;
+        mirrorCheckbox?.setValue(false);
+        hideMirrorMenu();
+        mirrorInput?.focus();
+    });
+    globalThis.addEventListener('resize', positionMirrorMenu);
+    document.addEventListener('scroll', positionMirrorMenu, true);
+
     function refresh() {
         hideHover();
         if (selected) {
@@ -1443,6 +1649,10 @@ export function setupCharacterChipBar() {
         renderHost(normalHost, 'normal');
         renderHost(leftHost, 'left');
         renderHost(rightHost, 'right');
+        if (!mirrorPanel.hidden) {
+            renderMirrorMenu();
+            positionMirrorMenu();
+        }
         row.hidden = Boolean(globalThis.globalSettings?.regional_condition) || normalHost.hidden;
         globalThis.viewTagBar?.repositionPicker?.();
     }
@@ -1474,6 +1684,9 @@ export function setupCharacterChipBar() {
     const api = {
         refresh,
         updateLanguage() {
+            mirrorCheckbox?.setTitle(lang().picker_page_character || 'Characters');
+            mirrorInput?.setAttribute('aria-label', lang().picker_page_character || 'Characters');
+            mirrorPanel.setAttribute('aria-label', lang().character_mirror_title || 'Character Mirror');
             refresh();
         },
         fillCatalog(listEl, { mode, side, query, favOnly = false, replaceIndex = null }) {

@@ -1,3 +1,8 @@
+2026.12.06 v2.13.3      
+Add, Drag image from `Gallery` to `Explorer/Finder` now supports generate timestamp and seed        
+Add, `Character` / `View Tag` mirror in Gallery for quick editing, synced with Prompt        
+
+
 2026.12.05 v2.13.2      
 Add, Chip Prompt edit panel: Enable toggle               
 Add, Character chips next to View Tags (max 4; regional each side max 2, at most one OC)      

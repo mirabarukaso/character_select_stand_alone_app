@@ -254,7 +254,6 @@ export async function callback_api_model_type(index, selectedValue) {
         globalThis.dropdownList.model.updateDefaults(SETTINGS.api_model_file_select);
 
         globalThis.generate.regionalCondition.setEnable(true);
-        globalThis.generate.regionalCondition_dummy.setEnable(true);
 
         globalThis.generate.refiner.setEnable(true);
         globalThis.generate.refiner_dummy.setEnable(true);
@@ -463,7 +462,7 @@ export async function callback_generate_cancel() {
     await cancelBackendIfNeeded();
 }
 
-export function callback_regional_condition(trigger, dummy = false) {
+export function callback_regional_condition(trigger) {
     const SETTINGS = globalThis.globalSettings;
     const FILES = globalThis.cachedFiles;
     const LANG = FILES.language[SETTINGS.language];
@@ -474,11 +473,6 @@ export function callback_regional_condition(trigger, dummy = false) {
         globalThis.custom_message.regional_forge_neo = true;
     }
 
-    if (dummy) {
-        globalThis.generate.regionalCondition.setValue(globalThis.generate.regionalCondition_dummy.getValue());
-    } else {
-        globalThis.generate.regionalCondition_dummy.setValue(globalThis.generate.regionalCondition.getValue());
-    }
     globalThis.globalSettings.regional_condition = trigger;
 
     const dropdown1 = document.querySelector('.dropdown-character');

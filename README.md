@@ -17,7 +17,7 @@ A Stand Alone App with AI prompt, Semi-auto Tag Complete and ComfyUI/Forge Neo(W
 
 | Verified | [ComfyUI](https://github.com/comfyanonymous/ComfyUI)  | [Forge Neo](https://github.com/Haoming02/sd-webui-forge-classic/tree/neo) |
 | --- | --- | --- | 
-| Release | 0.45.3 | 2.31.0 |
+| Release | 0.47.2 | 2.31.0 |
 | Refiner (SDXL) | Yes | Yes |
 | Image Color Transfer (ALL) | Yes | No |
 | Regional Condition / Couple (SDXL/Anima) | Yes | Yes |
@@ -27,14 +27,13 @@ A Stand Alone App with AI prompt, Semi-auto Tag Complete and ComfyUI/Forge Neo(W
 | MiraITU | Yes | No |
 
 > [!IMPORTANT]
-> *ComfyUI Desktop not support SAA*       
+> *ComfyUI Desktop not support SAA, ask them, stupid/abuse post will block*        
 > *Removed A1111 from support list due to a lack of maintenance, A1111 still working with SAA, but will not test on it*        
 > 
 > *Online Character Select* [Hugging Face Space](https://huggingface.co/spaces/flagrantia/character_select_saa)             
 >
 > For browser based SAAC, check [README_SAAC.md](https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/README_SAAC.md)           
 > SAAC is **read-only by default**. It can generate, load host settings, switch layout mode, and save only to `saac_settings.json`. Dragged layout is not written, and a missing thumbList is not downloaded. The host `SAAC read-only` switch stays with the live host when switching settings. Turn it off in host `Settings` if a client should write this PC.       
- 
 > For Python based CLI tool for OpenClaw [SAA Agent](https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/scripts/python/saa-agent/README_HUMAN.md) and [ClawHub](https://clawhub.ai/mirabarukaso/saa-agent)         
 
 ## thumbList manually download guide
@@ -517,7 +516,7 @@ LoRA in `Common Prompt` also works if you have the same one. If you don't like L
 ### Preview and Search
 The Character List supports keywords search in both Chinese and English.      
 
-<img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/characterPreview.png" width=45%>
+<img src="https://github.com/mirabarukaso/character_select_stand_alone_app/blob/main/examples/characterPreview.png" width=35%>
 
 ## Top buttons and Right Click Menu      
 Top buttons from Left to right: Save Settings, Reload Model List, Refresh page, Right to Left, Theme Switch.     

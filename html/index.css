@@ -359,7 +359,7 @@ body.layout-is-resizing-full * {
 
 [data-layout-id].layout-tab-hide-header-span .generate-hires-fix,
 [data-layout-id].layout-tab-hide-header-span .generate-refiner,
-[data-layout-id].layout-tab-hide-header-span .regional-condition-trigger-dummy,
+[data-layout-id].layout-tab-hide-header-span .regional-condition-trigger,
 [data-layout-id].layout-tab-hide-header-span .generate-controlnet,
 [data-layout-id].layout-tab-hide-header-span .generate-adetailer,
 [data-layout-id].layout-tab-hide-header-span .bounding-enable,

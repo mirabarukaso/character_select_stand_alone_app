@@ -1,6 +1,8 @@
 import { customCommonOverlay, addDragFunctionality } from './customOverlay.js';
 import { resetGalleryPreviewProgress } from './generate_backend.js';
-import { createGalleryCompare } from './galleryCompare.js';
+import { createGalleryCompare } from './components/galleryCompare.js';
+import { extractMetadataSeed, formatGalleryDragFilename } from './components/galleryDragFilename.js';
+import { sendWebSocketMessage } from '../webserver/front/wsRequest.js';
 
 export const GRID_SIZE_MIN = 40;
 export const GRID_SIZE_MAX = 420;
@@ -73,6 +75,17 @@ function ensureSwitchModeButton(container, toggleFunction, id, images_length, la
 
 async function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function readGalleryImageMetadata(dataUrl) {
+    if (globalThis.inBrowser) {
+        return sendWebSocketMessage({
+            type: 'API',
+            method: 'readBase64Image',
+            params: [dataUrl]
+        });
+    }
+    return globalThis.api.readBase64Image(dataUrl);
 }
 
 async function handleSwitchModeClick(container, toggleFunction) {
@@ -184,6 +197,7 @@ export function setupGallery(containerId) {
     let currentIndex = 0;
     let privacyBalls = [];
     let images = [];
+    let dragFiles = [];
     let seeds = [];
     let tags = [];
     let infos = [];
@@ -199,7 +213,6 @@ export function setupGallery(containerId) {
     let gridScrollRaf = 0;
     let pendingAspectProbes = new Set();
     let galleryFocusOpenedAt = 0;
-
 
     function isHiresImage(index) {
         const info = infos?.[index] || '';
@@ -224,6 +237,41 @@ export function setupGallery(containerId) {
         console.error('Gallery container not found', containerId);
         return;
     }
+
+    function setGalleryImageDragData(event, index) {
+        const dataTransfer = event.dataTransfer;
+        const dragFile = dragFiles[index];
+        if (!dataTransfer || !Number.isInteger(index) || !images[index] || !dragFile) {
+            event.preventDefault();
+            return;
+        }
+        if (!dragFile.ready) {
+            event.preventDefault();
+            return;
+        }
+        dataTransfer.setData('DownloadURL', `image/png:${dragFile.filename}:${images[index]}`);
+        dataTransfer.effectAllowed = 'copy';
+    }
+
+    container.addEventListener('dragstart', (event) => {
+        const image = event.target instanceof HTMLImageElement ? event.target : null;
+        if (!image) return;
+
+        let index;
+        if (image.classList.contains('cg-gallery-image')) {
+            index = Number.parseInt(image.closest('.cg-gallery-item')?.dataset.index, 10);
+        } else if (image.classList.contains('cg-preview-image')) {
+            const domIndex = Number.parseInt(image.dataset.domIndex, 10);
+            index = images.length - 1 - domIndex;
+        } else if (image.classList.contains('cg-gallery-focus-image') ||
+                   image.classList.contains('cg-main-image')) {
+            index = currentIndex;
+        } else {
+            event.preventDefault();
+            return;
+        }
+        setGalleryImageDragData(event, index);
+    });
 
     function notifyHiresButton() {
         globalThis.generate?.generate_hires?.syncFromGallery?.();
@@ -534,6 +582,7 @@ export function setupGallery(containerId) {
     globalThis.mainGallery.clearGallery = function () {
         compare.onGalleryCleared();
         images = [];
+        dragFiles = [];
         seeds = [];
         tags = [];
         infos = [];
@@ -558,6 +607,7 @@ export function setupGallery(containerId) {
 
     function spliceGalleryAt(index) {
         images.splice(index, 1);
+        dragFiles.splice(index, 1);
         seeds.splice(index, 1);
         tags.splice(index, 1);
         infos.splice(index, 1);
@@ -603,6 +653,19 @@ export function setupGallery(containerId) {
 
     globalThis.mainGallery.appendImageData = function (base64, seed, tagsString, switchToLatest = false, info = '') {
         images.push(base64); 
+        const imageDate = new Date();
+        const dragFile = { filename: formatGalleryDragFilename(imageDate), ready: false };
+        dragFiles.push(dragFile);
+        readGalleryImageMetadata(base64).then((result) => {
+            const metadataSeed = extractMetadataSeed(result?.metadata);
+            if (metadataSeed !== null && dragFiles.includes(dragFile)) {
+                dragFile.filename = formatGalleryDragFilename(imageDate, metadataSeed);
+            }
+            dragFile.ready = true;
+        }).catch((error) => {
+            console.warn('[Gallery] Failed to read image metadata for drag filename:', error);
+            dragFile.ready = true;
+        });
         seeds.push(seed);
         tags.push(tagsString || '');
         infos.push(info || '');
@@ -683,6 +746,7 @@ export function setupGallery(containerId) {
         const mark = document.createElement('img');
         mark.className = 'cg-gallery-activity-mark';
         mark.alt = '';
+        mark.draggable = false;
         activity.append(spinner, mark);
         slot.prepend(activity);
         return activity;
@@ -810,6 +874,7 @@ export function setupGallery(containerId) {
             preview = document.createElement('img');
             preview.className = 'cg-minimized-generation-preview';
             preview.alt = 'Generation preview';
+            preview.draggable = false;
             slot.appendChild(preview);
         }
         preview.src = base64;
@@ -1030,6 +1095,7 @@ export function setupGallery(containerId) {
 
         const img = document.createElement('img');
         img.className = 'cg-gallery-image';
+        img.draggable = true;
         img.src = images[pos.index];
         img.onload = () => {
             const index = Number.parseInt(el.dataset.index, 10);
@@ -1194,6 +1260,7 @@ export function setupGallery(containerId) {
             overlay.className = 'cg-gallery-focus-overlay';
             const img = document.createElement('img');
             img.className = 'cg-gallery-focus-image';
+            img.draggable = true;
             overlay.appendChild(img);
             const preview = container.querySelector('.cg-minimized-generation-preview-container');
             if (preview) preview.before(overlay);
@@ -1401,6 +1468,10 @@ export function setupGallery(containerId) {
         const fullScreenImg = document.createElement('img');
         fullScreenImg.src = imgUrl;
         fullScreenImg.className = 'cg-fullscreen-image';
+        fullScreenImg.draggable = true;
+        fullScreenImg.addEventListener('dragstart', (event) => {
+            setGalleryImageDragData(event, currentIndex);
+        });
 
         let isDragging = false, startX = 0, startY = 0, translateX = 0, translateY = 0;
 
@@ -1554,6 +1625,7 @@ export function setupGallery(containerId) {
             const mainImage = document.createElement('img');
             mainImage.src = images[currentIndex];
             mainImage.className = 'cg-main-image';
+            mainImage.draggable = true;
             mainImage.addEventListener('click', () => enterFullscreen(currentIndex));
             mainImage.onload = () => updateMetaButtonsLayout();
             mainImageContainer.appendChild(mainImage);
@@ -1610,6 +1682,7 @@ export function setupGallery(containerId) {
             for (let i = renderedImageCount; i < images.length; i++) {
                 const previewImage = document.createElement('img');
                 previewImage.className = 'cg-preview-image';
+                previewImage.draggable = true;
                 previewImage.dataset.src = images[i];
                 previewImage.src = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
                 previewImage.loading = 'lazy';
@@ -1621,6 +1694,7 @@ export function setupGallery(containerId) {
             for (let i = images.length - 1; i >= 0; i--) {
                 const previewImage = document.createElement('img');
                 previewImage.className = 'cg-preview-image';
+                previewImage.draggable = true;
                 previewImage.dataset.src = images[i];
                 previewImage.src = 'data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=';
                 previewImage.loading = 'lazy';

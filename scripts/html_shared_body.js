@@ -86,8 +86,8 @@ export const sharedBodyHTML = `
 
           <div class="gallery-main-container" data-layout-id="gallery-main">
             <div class="gallery-main-header">
-              <div class="regional-condition-trigger"></div>
-              <div class="gallery-main-latest"></div>              
+              <div class="gallery-main-latest"></div>
+              <div class="character-mirror-toggle" data-layout-no-empty-drag="true"></div>              
               <div class="gallery-grid-size"></div>
               <div class="queue-autostart-generate-dummy"></div>
               <div class="gallery-main-header-span">
@@ -205,7 +205,7 @@ export const sharedBodyHTML = `
 
           <div class="regional-condition-container" data-layout-id="regional-condition">
             <div class="regional-condition-header">
-              <div class="regional-condition-trigger-dummy"></div>
+              <div class="regional-condition-trigger"></div>
               <div></div>
               <div class="regional-condition-header-span">
                 <span id="regional-condition-span">Regional</span>

@@ -229,8 +229,7 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
         lastNeg: 'bad quality,worst quality,worst detail,sketch',
         loadingMessage: null,
 
-        regionalCondition: setupCheckbox('regional-condition-trigger', LANG.regional_condition, SETTINGS.regional_condition, true, (value) => { callback_regional_condition(value, false); }),
-        regionalCondition_dummy: setupCheckbox('regional-condition-trigger-dummy', LANG.regional_condition, SETTINGS.regional_condition, true, (value) => { callback_regional_condition(value, true); }),
+        regionalCondition: setupCheckbox('regional-condition-trigger', LANG.regional_condition, SETTINGS.regional_condition, true, (value) => { callback_regional_condition(value); }),
         scrollToLatest: setupCheckbox('gallery-main-latest', LANG.scroll_to_last, SETTINGS.scroll_to_last, true, (value) => { globalThis.globalSettings.scroll_to_last = value; }),
         gridSize: setupSlider('gallery-grid-size', LANG.gallery_grid_size_hint,
             {min: GRID_SIZE_MIN, max: GRID_SIZE_MAX, step: GRID_SIZE_STEP, defaultValue: SETTINGS.gallery_grid_size ?? GRID_SIZE_DEFAULT, tooltipValue: true},

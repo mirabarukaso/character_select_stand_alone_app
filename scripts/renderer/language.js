@@ -115,7 +115,6 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     labels.textContent = LANG.gallery_thumb_span;
 
     globalThis.generate.regionalCondition.setTitle(LANG.regional_condition);
-    globalThis.generate.regionalCondition_dummy.setTitle(LANG.regional_condition);
     globalThis.regional.swap?.setTitle?.(LANG.regional_swap);
     globalThis.regional.overlap_ratio.setTitle(LANG.regional_overlap_ratio);
     globalThis.regional.image_ratio.setTitle(LANG.regional_image_ratio);
@@ -293,7 +292,6 @@ export function updateSettings() {
     globalThis.aiPrompt?.syncFromSettings?.();
 
     globalThis.generate.regionalCondition.setValue(SETTINGS.regional_condition);
-    globalThis.generate.regionalCondition_dummy.setValue(SETTINGS.regional_condition);
     globalThis.regional.swap?.setValue?.(SETTINGS.regional_swap);
     globalThis.regional.overlap_ratio.setValue(SETTINGS.regional_overlap_ratio);
     globalThis.regional.image_ratio.setValue(SETTINGS.regional_image_ratio);
@@ -472,7 +470,7 @@ export function updateSettings() {
     globalThis.refiner.ratio.setValue(SETTINGS.api_refiner_ratio);
 
     void callback_api_model_type(0, [globalThis.dropdownList.model_type.getValue()]); //Model Type
-    callback_regional_condition(globalThis.generate.regionalCondition.getValue(), false); //Regional Condition
+    callback_regional_condition(globalThis.generate.regionalCondition.getValue()); //Regional Condition
     
     globalThis.generate.galleryPreviewToggle?.setValue(globalThis.globalSettings.gallery_preview);  // Update the gallery preview toggle checkbox to reflect the current setting
 }

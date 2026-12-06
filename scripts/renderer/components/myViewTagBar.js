@@ -367,11 +367,13 @@ export function setupViewTagBar(containerClass) {
     container.appendChild(bar);
 
     let items = normalizeViewTagItems(globalThis.globalSettings?.view_tag_items);
+    const mirrorTagHosts = new Set();
     let pickerPage = 'character';
     let favFilter = false;
     let filterCategory = 'all';
     let dragFrom = -1;
     let activePicker = null;
+    let activePickerAnchor = addButton;
     let activeEditor = null;
     let activeManual = null;
     let editorTargetKey = null;
@@ -416,7 +418,7 @@ export function setupViewTagBar(containerClass) {
             && !items.some((item) => itemKey(item) === editorTargetKey)) {
             closeWeightEditor();
         }
-        renderChips();
+        renderAllChips();
         // Chips may wrap after add/remove — keep picker under the bar.
         if (activePicker) {
             requestAnimationFrame(() => repositionActivePicker());
@@ -430,7 +432,8 @@ export function setupViewTagBar(containerClass) {
         }
         const promptBox = container.closest('#prompt-text-container') || container;
         const width = Math.max(promptBox.getBoundingClientRect().width - 8, 280);
-        positionFloating(activePicker, addButton.getBoundingClientRect(), {
+        const anchor = activePickerAnchor?.isConnected ? activePickerAnchor : addButton;
+        positionFloating(activePicker, anchor.getBoundingClientRect(), {
             width,
             maxHeight: 720,
         });
@@ -449,13 +452,14 @@ export function setupViewTagBar(containerClass) {
         }
         closeFloating(activeManual);
         activePicker = null;
+        activePickerAnchor = addButton;
         activeManual = null;
         replaceIndex = null;
         replaceCharacter = null;
     }
 
-    function renderChips() {
-        chips.replaceChildren();
+    function renderChips(target = chips) {
+        target.replaceChildren();
         const addTitle = lang().view_tag_add || 'Add view tag';
         addButton.textContent = lang().prompt_add_label || '+ Tag';
         addButton.title = addTitle;
@@ -508,7 +512,12 @@ export function setupViewTagBar(containerClass) {
                 event.stopPropagation();
                 pickerPage = 'tags';
                 filterCategory = item.category;
-                openPicker({ replaceIndex: index });
+                openPicker({
+                    replaceIndex: index,
+                    anchor: chip.closest('.character-mirror-panel')
+                        ? document.querySelector('.character-mirror-toggle')
+                        : undefined,
+                });
             });
 
             chip.addEventListener('dragstart', (event) => {
@@ -538,7 +547,7 @@ export function setupViewTagBar(containerClass) {
                 persistSelection(next);
             });
 
-            chips.appendChild(chip);
+            target.appendChild(chip);
             if (!item.random && item.enabled !== false) {
                 ignorePromise(lookupTagHoverTip(item.text).then((tip) => {
                     if (!chip.isConnected || chip.classList.contains('is-disabled')) {
@@ -549,7 +558,33 @@ export function setupViewTagBar(containerClass) {
                 }));
             }
         }
-        container.hidden = items.length === 0;
+        if (target === chips) {
+            container.hidden = items.length === 0;
+        }
+    }
+
+    function renderAllChips() {
+        renderChips();
+        for (const host of mirrorTagHosts) {
+            if (!host.isConnected) {
+                mirrorTagHosts.delete(host);
+                continue;
+            }
+            renderChips(host);
+        }
+    }
+
+    function renderMirrorTags(host) {
+        if (!(host instanceof Element)) {
+            return;
+        }
+        for (const oldHost of mirrorTagHosts) {
+            if (!oldHost.isConnected) {
+                mirrorTagHosts.delete(oldHost);
+            }
+        }
+        mirrorTagHosts.add(host);
+        renderChips(host);
     }
 
     function updateCharacterQuota() {
@@ -656,8 +691,10 @@ export function setupViewTagBar(containerClass) {
                 globalThis.globalSettings.view_tag_items = items.map((entry) => ({ ...entry }));
             }
             const live = items[at];
-            const chip = chips.querySelector(`.prompt-view-tag-chip[data-index="${at}"]`);
-            if (chip && live) {
+            const tagChips = document.querySelectorAll(
+                `.prompt-view-tags-chips .prompt-view-tag-chip[data-index="${at}"]`
+            );
+            for (const chip of tagChips) {
                 chip.classList.toggle('is-disabled', live.enabled === false);
                 const label = chip.querySelector('.prompt-view-tag-chip-label');
                 if (label) {
@@ -665,10 +702,19 @@ export function setupViewTagBar(containerClass) {
                 }
                 if (live.enabled === false) {
                     chip.title = lang().view_tag_disabled_tip || 'Disabled — not inserted into prompt';
+                } else if (live.random) {
+                    chip.title = `${categoryLabel(live.category)} / random`;
+                } else if (Object.hasOwn(patch, 'enabled')) {
+                    chip.title = '';
+                    ignorePromise(lookupTagHoverTip(live.text).then((tip) => {
+                        if (chip.isConnected && !chip.classList.contains('is-disabled')) {
+                            chip.title = tip || '';
+                        }
+                    }));
                 }
             }
             if (refreshChips) {
-                renderChips();
+                renderAllChips();
             }
             document.dispatchEvent(new CustomEvent('view-tag-items-changed', { detail: { items } }));
             return at;
@@ -725,7 +771,12 @@ export function setupViewTagBar(containerClass) {
                 enabled: enableCtrl?.getValue?.() !== false,
             });
             closeWeightEditor();
-            openPicker({ replaceIndex: at });
+            openPicker({
+                replaceIndex: at,
+                anchor: anchor.closest('.character-mirror-panel')
+                    ? document.querySelector('.character-mirror-toggle')
+                    : undefined,
+            });
         });
 
         const onDoc = (event) => {
@@ -831,11 +882,13 @@ export function setupViewTagBar(containerClass) {
 
     function openPicker(options = {}) {
         const lockedSide = options.side === 'left' || options.side === 'right' ? options.side : '';
+        const pickerAnchor = options.anchor instanceof Element ? options.anchor : addButton;
         const keepReplace = Number.isInteger(options.replaceIndex) ? options.replaceIndex : null;
         const keepCharacterReplace = Number.isInteger(options.characterReplaceIndex)
             ? { side: options.characterReplaceSide, index: options.characterReplaceIndex }
             : null;
         dismissOverlays();
+        activePickerAnchor = pickerAnchor;
         replaceIndex = keepReplace;
         replaceCharacter = keepCharacterReplace;
         if (replaceIndex != null && (replaceIndex < 0 || replaceIndex >= items.length)) {
@@ -1249,7 +1302,9 @@ export function setupViewTagBar(containerClass) {
             const hoverPanel = document.getElementById('prompt-character-hover');
             const suggest = event.target instanceof Element
                 && event.target.closest('.prompt-view-tags-suggest, .prompt-pinned-tag-suggest');
-            if (suggest || picker.contains(event.target) || addButton.contains(event.target) || activeManual?.contains(event.target) || hoverPanel?.contains(event.target)) {
+            if (suggest || picker.contains(event.target) || addButton.contains(event.target)
+                || activeManual?.contains(event.target)
+                || hoverPanel?.contains(event.target)) {
                 return;
             }
             dismissOverlays();
@@ -1479,6 +1534,12 @@ export function setupViewTagBar(containerClass) {
         getItems() {
             return items.map((item) => ({ ...item }));
         },
+        renderMirrorTags,
+        openMirrorPicker(anchor) {
+            pickerPage = 'tags';
+            filterCategory = 'all';
+            openPicker({ anchor });
+        },
         setItems(nextItems) {
             persistSelection(nextItems);
         },
@@ -1497,7 +1558,7 @@ export function setupViewTagBar(containerClass) {
                 && !items.some((item) => itemKey(item) === editorTargetKey)) {
                 closeWeightEditor();
             }
-            renderChips();
+            renderAllChips();
         },
         syncCharacters() {
             globalThis.characterChipBar?.refresh?.();
@@ -1515,7 +1576,7 @@ export function setupViewTagBar(containerClass) {
             el.textContent = text || '';
             el.classList.add('is-warn');
         },
-        openCharacterPicker(side, { slotIndex, type } = {}) {
+        openCharacterPicker(side, { slotIndex, type, anchor } = {}) {
             if (!['normal', 'left', 'right'].includes(side)) {
                 return;
             }
@@ -1523,6 +1584,7 @@ export function setupViewTagBar(containerClass) {
             filterCategory = isOcSlotType(type) ? '__oc' : '__character';
             openPicker({
                 side,
+                anchor,
                 characterReplaceSide: side,
                 characterReplaceIndex: Number.isInteger(slotIndex) ? slotIndex : null,
             });
@@ -1531,7 +1593,7 @@ export function setupViewTagBar(containerClass) {
             repositionActivePicker();
         },
         updateLanguage() {
-            renderChips();
+            renderAllChips();
             if (activePicker || activeEditor || activeManual) {
                 dismissOverlays();
             }

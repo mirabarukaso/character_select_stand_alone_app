@@ -173,6 +173,7 @@ export function setupImageUploadOverlay() {
         return true;
     }
 
+    // eslint-disable-next-line sonarjs/cognitive-complexity
     const handlePaste = async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -524,6 +525,7 @@ export function setupImageUploadOverlay() {
         return buttonContainer;
     }
 
+    // eslint-disable-next-line sonarjs/cognitive-complexity
     function sendPrompt(parsedMetadata) {
         const defaultPositivePrompt = "masterpiece, best quality, amazing quality";
         const defaultNegativePrompt = "bad quality, worst quality, worst detail, sketch";
@@ -585,7 +587,7 @@ export function setupImageUploadOverlay() {
 
             if (globalThis.globalSettings?.regional_condition) {
                 globalThis.generate.regionalCondition?.setValue(false);
-                callback_regional_condition(false, false);
+                callback_regional_condition(false);
             }
             if (globalThis.globalSettings) {
                 globalThis.globalSettings.bounding_enable = true;

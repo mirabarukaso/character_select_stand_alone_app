@@ -26,8 +26,7 @@
         "image-infobox",
         "controlnet",
         "adetailer"
-      ],
-      "folded": true
+      ]
     }
   ],
   "right": [
@@ -51,12 +50,12 @@
     "refiner": false,
     "controlnet": false,
     "model-settings": false,
-    "add-lora": false,
+    "add-lora": true,
     "system-settings": true,
     "regional-condition": false,
     "bounding": false,
     "jsonlist": false,
-    "adetailer": false,
+    "adetailer": true,
     "queue": false,
     "ai-prompt": true
   }
