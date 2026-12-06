@@ -503,11 +503,8 @@ LoRA in `Common Prompt` also works if you have the same one. If you don't like L
 ### Favorite Character List
 *SAVE your settings after you add/remove favorite list*                  
 
-*Add:* Select a character in `Character1` or `OC`, press `Alt` + `D` (default)        
-*Remove:* Select a character in `Character3` or `OC`, press `Alt` + `Q` (default)       
+*Add/Remove:* Simply click the `☆` or '✨' on the left side of Character List to Add/Remove your favorite        
 *Search:* Use `@` in `ANY` character list to load your `Favorite Character List`      
-*Hotkeys:* Change add/remove shortcuts in `Settings`      
-
 
 *Merge/Overwrite/Replace*: So, when you switch settings files, you might find that the favourite lists aren't the same. An options dialogue box will pop up and ask you what you want to do next. It's a little annoying, but it will get better once you have merged all.         
 

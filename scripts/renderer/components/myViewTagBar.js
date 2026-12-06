@@ -179,7 +179,7 @@ function applyCategoryPill(el, group) {
     const shell = hasGroup ? groupToShell(group) : null;
     const label = hasGroup
         ? (lang()[`prompt_tag_color_${colorKey}`] || colorKey)
-        : (lang().tag_edit_manual || '手动');
+        : (lang().tag_edit_manual || 'Manual');
     const shellClass = shell ? ` shell-${shell}` : '';
     el.className = `tag-suggest-cat color-${colorKey}${shellClass}`;
     el.textContent = label;
