@@ -817,7 +817,12 @@ export function getLoRAs(apiInterface) {
         // Skip if mode is "OFF"
         if (enableMode === 'OFF') {
             continue;
-        }  
+        }
+
+        // Model strength 0 → ignore clip and skip (same as OFF)
+        if (Number(modelStrength) === 0 || Number.isNaN(Number(modelStrength))) {
+            continue;
+        }
         
         if(apiInterface === 'ComfyUI') {
             // Format based on enable mode
@@ -1500,6 +1505,7 @@ export async function generateImage(dataPack){
             vae: {vae_override: vae_override, vae: vae},
             skip_layer: readSkipLayer(),
             forge_dtype: readForgeDtypeSettings(SETTINGS),
+            ...(apiInterface === 'ComfyUI' ? { lora: globalThis.lora?.getValues?.() || [] } : {}),
             ...(SETTINGS.api_model_type === 'Checkpoint' ? {
                 model: globalThis.dropdownList.model.getValue(),
                 vpred: checkVpred(),                

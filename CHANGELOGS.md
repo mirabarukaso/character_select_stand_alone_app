@@ -1,3 +1,10 @@
+2026.12.13 v2.13.4      
+Add, Prompt `<lora:...>` tags (validated against LoRA list) work with slot priority; Image Saver metadata appends applied LoRA tags      
+Change, ComfyUI LoRA now uses native `LoadLoraModel` / `LoadLoraTextEncoder` stacks instead of Mira `LoRAfromText`      
+Change, `LoRA Slot` now set `CLIP Strength` to `default 0`        
+Fix, Forge Neo `FP16 Compute` / `Sage Attention` now detect [forge-turing-fp16](https://github.com/mirabarukaso/forge-turing-fp16) via `/sdapi/v1/extensions` and send `forge_compute_fp16` / `forge_sage_fp16_cast` in `override_settings` (GET `/options` omits those keys)      
+
+
 2026.12.06 v2.13.3      
 Add, Drag image from `Gallery` to `Explorer/Finder` now supports generate timestamp and seed        
 Add, `Character` / `View Tag` mirror in Gallery for quick editing, synced with Prompt        

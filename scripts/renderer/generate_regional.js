@@ -573,6 +573,7 @@ export async function generateRegionalImage(dataPack){
             skip_layer: readSkipLayer(),
             forge_dtype: readForgeDtypeSettings(SETTINGS),
             adetailer: createADetailer(apiInterface),
+            ...(apiInterface === 'ComfyUI' ? { lora: globalThis.lora?.getValues?.() || [] } : {}),
             ...(SETTINGS.api_model_type === 'Checkpoint' ? {                
                 controlnet: createControlNet(),                
             } : {

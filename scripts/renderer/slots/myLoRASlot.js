@@ -706,7 +706,7 @@ class SlotManager {
                 setupTextbox(
                     slot.itemClasses.text2, 
                     LANG.lora_clip_strength, 
-                    { value: '1.0', defaultTextColor: 'rgb(255,213,0)', maxLines: 1 }, 
+                    { value: '0', defaultTextColor: 'rgb(255,213,0)', maxLines: 1 }, 
                     false, 
                     null,
                     globalThis.generate.api_interface.getValue() !== 'ComfyUI',  

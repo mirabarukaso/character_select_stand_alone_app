@@ -296,22 +296,22 @@ function forgeSkipLayerFor(isForge, unet, skipLayer) {
     return { slg_enable: false };
 }
 
-// forge-turing-fp16 registers these in /sdapi/v1/options. Missing keys mean the extension is absent.
-function forgeFp16OverridePayload(backendOptions, forgeDtype, { warn = false } = {}) {
+// forge-turing-fp16 still applies via override_settings / POST options.
+// Do not gate on GET /sdapi/v1/options: Forge Neo builds OptionsModel before
+// extensions load, so those two keys are stripped from GET even when registered.
+function forgeFp16OverridePayload(forgeDtype, { warn = false, supported = true } = {}) {
     const fp16 = forgeOverrideSettings(forgeDtype);
-    const base = optionBase(backendOptions);
     const payload = { forge_unet_storage_dtype: fp16.forge_unet_storage_dtype };
-    const supportedCompute = hasOption(base, 'forge_compute_fp16');
-    const supportedSage = hasOption(base, 'forge_sage_fp16_cast');
-    if (supportedCompute) payload.forge_compute_fp16 = fp16.forge_compute_fp16;
-    if (supportedSage) payload.forge_sage_fp16_cast = fp16.forge_sage_fp16_cast;
-    if (warn && ((fp16.forge_compute_fp16 && !supportedCompute) || (fp16.forge_sage_fp16_cast && !supportedSage))) {
-        console.warn(CAT, 'FP16 switches skipped: forge-turing-fp16 options not present in backend settings');
+    if (supported) {
+        payload.forge_compute_fp16 = fp16.forge_compute_fp16;
+        payload.forge_sage_fp16_cast = fp16.forge_sage_fp16_cast;
+    } else if (warn && (fp16.forge_compute_fp16 || fp16.forge_sage_fp16_cast)) {
+        console.warn(CAT, 'FP16 switches skipped: forge-turing-fp16 not found in backend extensions');
     }
     return {
         payload,
-        compute: supportedCompute && fp16.forge_compute_fp16 === true,
-        sage: supportedSage && fp16.forge_sage_fp16_cast === true,
+        compute: supported && fp16.forge_compute_fp16 === true,
+        sage: supported && fp16.forge_sage_fp16_cast === true,
     };
 }
 
@@ -369,10 +369,25 @@ class WebUI {
         this.forgeSkipLayer = null; // Forge moss SLG override, merged into override_settings only
         this.forgeResident = null; // last txt2img checkpoint, modules, and FP16 switches
         this.residentBaseline = null; // options snapshot taken before setModel
+        this.forgeFp16Supported = false; // forge-turing-fp16 present in /sdapi/v1/extensions
         this.cancelMark = false;
     }
 
+    async detectForgeFp16Extension() {
+        const result = await this.jsonRequest('GET', '/sdapi/v1/extensions');
+        if (!result.ok || !Array.isArray(result.json)) {
+            console.warn(CAT, 'Failed to list extensions; FP16 override keys will still be sent on Forge');
+            return true;
+        }
+        return result.json.some((ext) => {
+            const name = String(ext?.name || '').toLowerCase();
+            return name === 'forge-turing-fp16' && ext?.enabled !== false;
+        });
+    }
+
     async detectBackendType(addr, auth) {
+        this.addr = addr;
+        this.auth = auth || '';
         return new Promise((resolve) => {
             const apiUrl = `http://${addr}/sdapi/v1/options`;
             const request = net.request({
@@ -397,7 +412,7 @@ class WebUI {
                 response.on('data', (chunk) => {
                     responseData += chunk;
                 });
-                response.on('end', () => {
+                response.on('end', async () => {
                     if (response.statusCode !== 200) {
                         fail(`Failed to read options, HTTP ${response.statusCode}`);
                         return;
@@ -407,7 +422,16 @@ class WebUI {
                         const options = JSON.parse(responseData);
                         this.backendOptions = options;
                         const isForge = 'forge_additional_modules' in options;
-                        console.log(CAT, `Backend detected: ${isForge ? 'Forge' : 'A1111'}`);
+                        if (isForge) {
+                            this.forgeFp16Supported = await this.detectForgeFp16Extension();
+                            console.log(
+                                CAT,
+                                `Backend detected: Forge (forge-turing-fp16 ${this.forgeFp16Supported ? 'enabled' : 'missing'})`,
+                            );
+                        } else {
+                            this.forgeFp16Supported = false;
+                            console.log(CAT, 'Backend detected: A1111');
+                        }
                         resolve(isForge);
                     } catch (error) {
                         fail(`Failed to parse options: ${error}`);
@@ -518,7 +542,10 @@ class WebUI {
             }
             return {};
         }
-        const fp16 = forgeFp16OverridePayload(this.backendOptions, forgeDtype, { warn: true });
+        const fp16 = forgeFp16OverridePayload(forgeDtype, {
+            warn: true,
+            supported: this.forgeFp16Supported !== false,
+        });
         const built = buildWebUIOptionPayload(this.backendOptions, true, model, vae, unet, img_prefix, skipLayer);
         this.forgeSkipLayer = built.forgeSkipLayer;
         return { ...built.options, ...built.forgeSkipLayer, ...fp16.payload };
@@ -1140,7 +1167,9 @@ class WebUI {
     async releaseForgeResidentWeights(generateData) {
         if (this.isForge !== true) return;
 
-        const fp16 = forgeFp16OverridePayload(this.backendOptions, generateData?.forge_dtype);
+        const fp16 = forgeFp16OverridePayload(generateData?.forge_dtype, {
+            supported: this.forgeFp16Supported !== false,
+        });
         const next = {
             compute: fp16.compute,
             sage: fp16.sage,
@@ -1554,6 +1583,7 @@ function resetModelLists() {
         backend.optionsApplied = false;
         backend.forgeResident = null;
         backend.residentBaseline = null;
+        backend.forgeFp16Supported = false;
     }
 }
 
