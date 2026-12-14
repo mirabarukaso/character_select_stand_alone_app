@@ -247,6 +247,23 @@ function setupIPCs(ws_service_result) {
   ipcMain.handle('compress-gzip', async (event, byteArray) => {
     return await compressGzipThenBase64(byteArray);
   });
+
+  ipcMain.handle('validate-kandinsky-imagesr', async (event, params) => {
+    const { validateKandinskyImageSRPaths } = await import('./scripts/main/kandinskyImageSRValidate.js');
+    const pathResult = validateKandinskyImageSRPaths(params);
+    if (!pathResult.ok) {
+      return pathResult;
+    }
+    if (params?.webuiAddr) {
+      const { validateWebUIImageSRExtension } = await import('./scripts/main/generate_backend_webui.js');
+      return validateWebUIImageSRExtension(params.webuiAddr, params.webuiAuth || '');
+    }
+    if (params?.comfyAddr) {
+      const { validateComfyUIImageSRNodes } = await import('./scripts/main/generate_backend_comfyui.js');
+      return validateComfyUIImageSRNodes(params.comfyAddr);
+    }
+    return pathResult;
+  });
   
   ipcMain.handle('bcrypt-hash', async (event, pass) => {
     return await bcryptHadh(pass);

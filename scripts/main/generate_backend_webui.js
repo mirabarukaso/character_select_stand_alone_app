@@ -3,8 +3,24 @@ import path from 'node:path';
 import { sendToRenderer } from './generate_backend_comfyui.js';
 import { forgeOverrideSettings, forgeResidentUnloadDecision } from './sageFp16Switch.js';
 import { makeBackendLockKey, tryAcquireBackendBusy, releaseBackendBusy, forceReleaseBackendBusy } from '../../main-common.js';
+import {
+  applyKandinskyImageSRToWebUIPayload,
+  buildWebUIImageSRUpscaleBody,
+  buildWebUIImg2imgImageSRScriptArgs,
+  isWebUIImageSRActive,
+  resolveWebUIImageSRMode,
+  WEBUI_MODE_DIRECT,
+  WEBUI_MODE_OFF,
+  WEBUI_IMAGESR_SCRIPT_TITLE,
+  WEBUI_IMAGESR_EXTENSION_ID,
+  FORGE_IMAGESR_PLUGIN_URL,
+  isWebUIExtensionEnabled,
+  webuiBase64FromImageData,
+} from './kandinskyImageSRWebui.js';
+import { formatImageSRValidationMessage } from './kandinskyImageSRValidate.js';
 
 const CAT = '[WebUI]';
+const IMAGESR_WEBUI_TIMEOUT = 300000;
 // Forge applies checkpoint and additional modules before /options returns.
 const SET_MODEL_TIMEOUT = 300000;
 const FORGE_IDLE_TIMEOUT = 30000;
@@ -290,6 +306,12 @@ function normalizeForgeSkipLayer(skipLayer) {
     };
 }
 
+function applyForgeHiresSameModel(payload) {
+    payload.hr_checkpoint_name = 'Use same checkpoint';
+    payload.hr_additional_modules = ['Use same choices'];
+    return payload;
+}
+
 function forgeSkipLayerFor(isForge, unet, skipLayer) {
     if (isForge !== true) return null;
     if (isMossImage(unet)) return normalizeForgeSkipLayer(skipLayer);
@@ -343,6 +365,26 @@ function buildWebUIOptionPayload(current, isForge, model, vae, unet, img_prefix,
     };
 }
 
+function readWebUIPollProgress(jsonData) {
+    const state = jsonData?.state || {};
+    const step = Number(state.sampling_step);
+    const steps = Number(state.sampling_steps);
+    let ratio = Number(jsonData?.progress);
+    if ((!Number.isFinite(ratio) || ratio <= 0) && Number.isFinite(step) && Number.isFinite(steps) && steps > 0) {
+        ratio = step / steps;
+    }
+    const hasSteps = Number.isFinite(step) && Number.isFinite(steps) && steps > 0;
+    return {
+        ratio: Number.isFinite(ratio) ? ratio : 0,
+        step: hasSteps ? step : null,
+        steps: hasSteps ? steps : null,
+        image: typeof jsonData?.current_image === 'string' ? jsonData.current_image : '',
+        key: hasSteps
+            ? `${step}/${steps}`
+            : `${Math.floor((Number.isFinite(ratio) ? ratio : 0) * 100)}/100`,
+    };
+}
+
 function webuiAuthHeaders(auth, extra = {}) {
     const headers = { ...extra };
     if (auth?.includes(':')) {
@@ -370,19 +412,35 @@ class WebUI {
         this.forgeResident = null; // last txt2img checkpoint, modules, and FP16 switches
         this.residentBaseline = null; // options snapshot taken before setModel
         this.forgeFp16Supported = false; // forge-turing-fp16 present in /sdapi/v1/extensions
+        this.forgeImageSRSupported = false; // forge-kandinsky-imagesr-fp16 present in /sdapi/v1/extensions
         this.cancelMark = false;
+        this.lastProgressKey = '';
+    }
+
+    async fetchExtensionsList() {
+        const result = await this.jsonRequest('GET', '/sdapi/v1/extensions');
+        if (!result.ok || !Array.isArray(result.json)) {
+            return null;
+        }
+        return result.json;
     }
 
     async detectForgeFp16Extension() {
-        const result = await this.jsonRequest('GET', '/sdapi/v1/extensions');
-        if (!result.ok || !Array.isArray(result.json)) {
+        const list = await this.fetchExtensionsList();
+        if (!list) {
             console.warn(CAT, 'Failed to list extensions; FP16 override keys will still be sent on Forge');
             return true;
         }
-        return result.json.some((ext) => {
-            const name = String(ext?.name || '').toLowerCase();
-            return name === 'forge-turing-fp16' && ext?.enabled !== false;
-        });
+        return isWebUIExtensionEnabled(list, 'forge-turing-fp16');
+    }
+
+    async detectForgeImageSRExtension() {
+        const list = await this.fetchExtensionsList();
+        if (!list) {
+            console.warn(CAT, 'Failed to list extensions; cannot confirm forge-kandinsky-imagesr-fp16');
+            return false;
+        }
+        return isWebUIExtensionEnabled(list, WEBUI_IMAGESR_EXTENSION_ID);
     }
 
     async detectBackendType(addr, auth) {
@@ -404,6 +462,7 @@ class WebUI {
                     return;
                 }
                 console.warn(`${CAT} ${message}; assuming A1111`);
+                this.isForge = false;
                 resolve(false);
             };
 
@@ -422,14 +481,27 @@ class WebUI {
                         const options = JSON.parse(responseData);
                         this.backendOptions = options;
                         const isForge = 'forge_additional_modules' in options;
+                        this.isForge = isForge;
                         if (isForge) {
-                            this.forgeFp16Supported = await this.detectForgeFp16Extension();
+                            const extList = await this.fetchExtensionsList();
+                            if (extList) {
+                                this.forgeFp16Supported = isWebUIExtensionEnabled(extList, 'forge-turing-fp16');
+                                this.forgeImageSRSupported = isWebUIExtensionEnabled(extList, WEBUI_IMAGESR_EXTENSION_ID);
+                            } else {
+                                this.forgeFp16Supported = await this.detectForgeFp16Extension();
+                                this.forgeImageSRSupported = await this.detectForgeImageSRExtension();
+                            }
                             console.log(
                                 CAT,
-                                `Backend detected: Forge (forge-turing-fp16 ${this.forgeFp16Supported ? 'enabled' : 'missing'})`,
+                                `Backend detected: Forge (forge-turing-fp16 ${
+                                    this.forgeFp16Supported ? 'enabled' : 'missing'
+                                }, ${WEBUI_IMAGESR_EXTENSION_ID} ${
+                                    this.forgeImageSRSupported ? 'enabled' : 'missing'
+                                })`,
                             );
                         } else {
                             this.forgeFp16Supported = false;
+                            this.forgeImageSRSupported = false;
                             console.log(CAT, 'Backend detected: A1111');
                         }
                         resolve(isForge);
@@ -606,7 +678,7 @@ class WebUI {
                 };
                 
                 if (this.isForge) {
-                    payload["hr_additional_modules"] = [];  //Fix Forge Error #10
+                    applyForgeHiresSameModel(payload);
                 }
             }
 
@@ -626,6 +698,9 @@ class WebUI {
             if(adetailer) {
                 payload = applyADetailer(payload, adetailer);
             }
+
+            payload = applyKandinskyImageSRToWebUIPayload(payload, hifix);
+            const requestTimeout = isWebUIImageSRActive(hifix) ? IMAGESR_WEBUI_TIMEOUT : this.timeout;
             
             const body = JSON.stringify(payload);
             const apiUrl = `http://${this.addr}/sdapi/v1/txt2img`;
@@ -642,7 +717,7 @@ class WebUI {
                 method: 'POST',
                 url: apiUrl,
                 headers: headers,
-                timeout: this.timeout,
+                timeout: requestTimeout,
             });
 
             const chunks = [];
@@ -667,8 +742,8 @@ class WebUI {
             request.on('error', (error) => {
                 let ret = '';
                 if (error.code === 'ECONNABORTED') {
-                    console.error(`${CAT} Request timed out after ${this.timeout}ms`);
-                    ret = `Error: Request timed out after ${this.timeout}ms`;
+                    console.error(`${CAT} Request timed out after ${requestTimeout}ms`);
+                    ret = `Error: Request timed out after ${requestTimeout}ms`;
                 } else {
                     console.error(CAT, 'Request failed:', error.message);
                     ret = `Error: Request failed:, ${error.message}`;
@@ -679,14 +754,208 @@ class WebUI {
     
             request.on('timeout', () => {
                 request.destroy();
-                console.error(`${CAT} Request timed out after ${this.timeout}ms`);
+                console.error(`${CAT} Request timed out after ${requestTimeout}ms`);
                 void releaseBackendBusy('WebUI', this.addr, this.uuid || 'none');
-                resolve(`Error: Request timed out after ${this.timeout}ms`);
+                resolve(`Error: Request timed out after ${requestTimeout}ms`);
             });
 
             request.write(body);
             request.end(); 
         });
+    }
+
+    authHeaders(auth) {
+        const headers = { 'Content-Type': 'application/json' };
+        if (auth?.includes(':')) {
+            headers['Authorization'] = `Basic ${Buffer.from(auth).toString('base64')}`;
+        }
+        return headers;
+    }
+
+    postJsonBuffer(apiUrl, body, headers, timeoutMs, resolve) {
+        const request = net.request({
+            method: 'POST',
+            url: apiUrl,
+            headers,
+            timeout: timeoutMs,
+        });
+        const chunks = [];
+        request.on('response', (response) => {
+            response.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
+            response.on('end', () => {
+                if (response.statusCode !== 200) {
+                    const text = Buffer.concat(chunks).toString('utf8').slice(0, 500);
+                    resolve(`Error: HTTP error ${response.statusCode}${text ? `: ${text}` : ''}`);
+                    return;
+                }
+                resolve(Buffer.concat(chunks));
+            });
+        });
+        request.on('error', (error) => {
+            const ret = error.code === 'ECONNABORTED'
+                ? `Error: Request timed out after ${timeoutMs}ms`
+                : `Error: Request failed:, ${error.message}`;
+            void releaseBackendBusy('WebUI', this.addr, this.uuid || 'none');
+            resolve(ret);
+        });
+        request.on('timeout', () => {
+            request.destroy();
+            void releaseBackendBusy('WebUI', this.addr, this.uuid || 'none');
+            resolve(`Error: Request timed out after ${timeoutMs}ms`);
+        });
+        request.write(body);
+        request.end();
+    }
+
+    async postJsonAsync(path, payload, auth, timeoutMs = this.timeout) {
+        const apiUrl = `http://${this.addr}${path}`;
+        const body = JSON.stringify(payload);
+        return new Promise((resolve) => {
+            this.postJsonBuffer(apiUrl, body, this.authHeaders(auth), timeoutMs, resolve);
+        });
+    }
+
+    bindPolling(generateData, { always = false } = {}) {
+        this.addr = generateData.addr;
+        this.refresh = generateData.refresh;
+        this.lastProgress = -1;
+        this.auth = generateData.auth;
+        this.uuid = generateData.uuid;
+        this.startPolling({ always });
+    }
+
+    async runImageSRRestUpscale(generateData) {
+        const { auth, hifix } = generateData;
+        const initB64 = webuiBase64FromImageData(generateData.webuiImageData || generateData.imageData);
+        if (!initB64) {
+            return 'Error: Image missing for ImageSR upscale';
+        }
+        this.bindPolling(generateData, { always: true });
+        const upscaleRaw = await this.postJsonAsync(
+            '/kandinsky-imagesr/v1/upscale',
+            buildWebUIImageSRUpscaleBody(hifix, initB64),
+            auth,
+            IMAGESR_WEBUI_TIMEOUT
+        );
+        if (typeof upscaleRaw === 'string' && upscaleRaw.startsWith('Error:')) {
+            return upscaleRaw;
+        }
+        let upscaleJson;
+        try {
+            upscaleJson = JSON.parse(upscaleRaw.toString('utf8'));
+        } catch (err) {
+            return `Error: ImageSR upscale response invalid: ${err.message}`;
+        }
+        const upscaledB64 = upscaleJson?.image;
+        if (!upscaledB64) {
+            return 'Error: ImageSR upscale returned no image';
+        }
+        return `data:image/png;base64,${upscaledB64}`;
+    }
+
+    async runImg2imgImageSRStandalone(generateData) {
+        const { auth, positive, negative, seed, hifix, img_prefix } = generateData;
+        const initB64 = webuiBase64FromImageData(generateData.webuiImageData || generateData.imageData);
+        if (!initB64) {
+            return 'Error: Gallery image missing for ImageSR img2img';
+        }
+        this.bindPolling(generateData, { always: true });
+        const override_settings = this.create_override_settings_Forge(
+            generateData.model,
+            generateData?.unet,
+            generateData?.vae,
+            img_prefix,
+            generateData?.skip_layer,
+            generateData?.forge_dtype
+        );
+        let payload = {
+            prompt: positive || '',
+            negative_prompt: negative || '',
+            seed,
+            steps: 1,
+            cfg_scale: 1,
+            denoising_strength: 1,
+            width: generateData.width,
+            height: generateData.height,
+            init_images: [initB64],
+            save_images: true,
+            script_name: WEBUI_IMAGESR_SCRIPT_TITLE,
+            script_args: buildWebUIImg2imgImageSRScriptArgs(hifix),
+            resize_mode: 0,
+        };
+        if (this.isForge) {
+            payload = {
+                ...payload,
+                override_settings_restore_afterwards: true,
+                override_settings,
+            };
+        }
+        return this.postJsonAsync('/sdapi/v1/img2img', payload, auth, IMAGESR_WEBUI_TIMEOUT);
+    }
+
+    async runGalleryImageSRI2I(generateData) {
+        const { auth, positive, negative, seed, step, cfg, sampler, scheduler, hifix, img_prefix } = generateData;
+        const initB64 = webuiBase64FromImageData(generateData.webuiImageData || generateData.imageData);
+        if (!initB64) {
+            return 'Error: Gallery image missing for ImageSR i2i';
+        }
+        const upscaleRaw = await this.postJsonAsync(
+            '/kandinsky-imagesr/v1/upscale',
+            buildWebUIImageSRUpscaleBody(hifix, initB64),
+            auth,
+            IMAGESR_WEBUI_TIMEOUT
+        );
+        if (typeof upscaleRaw === 'string' && upscaleRaw.startsWith('Error:')) {
+            return upscaleRaw;
+        }
+        let upscaleJson;
+        try {
+            upscaleJson = JSON.parse(upscaleRaw.toString('utf8'));
+        } catch (err) {
+            return `Error: ImageSR upscale response invalid: ${err.message}`;
+        }
+        const upscaledB64 = upscaleJson?.image;
+        if (!upscaledB64) {
+            return 'Error: ImageSR upscale returned no image';
+        }
+        const override_settings = this.create_override_settings_Forge(
+            generateData.model,
+            generateData?.unet,
+            generateData?.vae,
+            img_prefix,
+            generateData?.skip_layer,
+            generateData?.forge_dtype
+        );
+        let payload = {
+            prompt: positive || '',
+            negative_prompt: negative || '',
+            seed,
+            steps: hifix?.steps ?? step,
+            cfg_scale: cfg,
+            sampler_index: sampler,
+            scheduler,
+            denoising_strength: hifix?.denoise ?? 0.4,
+            width: upscaleJson.width || generateData.width,
+            height: upscaleJson.height || generateData.height,
+            init_images: [upscaledB64],
+            save_images: true,
+        };
+        if (this.isForge) {
+            payload = {
+                ...payload,
+                override_settings_restore_afterwards: true,
+                override_settings,
+            };
+        }
+        this.startPolling();
+        return this.postJsonAsync('/sdapi/v1/img2img', payload, auth, IMAGESR_WEBUI_TIMEOUT);
+    }
+
+    async runGalleryHiresFromImage(generateData) {
+        if (resolveWebUIImageSRMode(generateData.hifix) === WEBUI_MODE_DIRECT) {
+            return this.runImg2imgImageSRStandalone(generateData);
+        }
+        return this.run(generateData);
     }
 
     async runRegional(generateData) {
@@ -790,7 +1059,7 @@ class WebUI {
                 };
                 
                 if (this.isForge) {
-                    payload["hr_additional_modules"] = [];  //Fix Forge Error #10
+                    applyForgeHiresSameModel(payload);
                 }
             }
 
@@ -810,6 +1079,9 @@ class WebUI {
             if(adetailer) {
                 payload = applyADetailer(payload, adetailer);
             }
+
+            payload = applyKandinskyImageSRToWebUIPayload(payload, hifix);
+            const requestTimeout = isWebUIImageSRActive(hifix) ? IMAGESR_WEBUI_TIMEOUT : this.timeout;
             
             const body = JSON.stringify(payload);
             const apiUrl = `http://${this.addr}/sdapi/v1/txt2img`;
@@ -826,7 +1098,7 @@ class WebUI {
                 method: 'POST',
                 url: apiUrl,
                 headers: headers,
-                timeout: this.timeout,
+                timeout: requestTimeout,
             });
 
             const chunks = [];
@@ -851,8 +1123,8 @@ class WebUI {
             request.on('error', (error) => {
                 let ret = '';
                 if (error.code === 'ECONNABORTED') {
-                    console.error(`${CAT} Request timed out after ${this.timeout}ms`);
-                    ret = `Error: Request timed out after ${this.timeout}ms`;
+                    console.error(`${CAT} Request timed out after ${requestTimeout}ms`);
+                    ret = `Error: Request timed out after ${requestTimeout}ms`;
                 } else {
                     console.error(CAT, 'Request failed:', error.message);
                     ret = `Error: Request failed:, ${error.message}`;
@@ -863,9 +1135,9 @@ class WebUI {
     
             request.on('timeout', () => {
                 request.destroy();
-                console.error(`${CAT} Request timed out after ${this.timeout}ms`);
+                console.error(`${CAT} Request timed out after ${requestTimeout}ms`);
                 void releaseBackendBusy('WebUI', this.addr, this.uuid || 'none');
-                resolve(`Error: Request timed out after ${this.timeout}ms`);
+                resolve(`Error: Request timed out after ${requestTimeout}ms`);
             });
 
             request.write(body);
@@ -895,17 +1167,19 @@ class WebUI {
         request.end();           
     }
 
-    startPolling() {
-        this.lastProgress = 0;
-        if(this.refresh === 0)
+    startPolling(options = {}) {
+        if (this.refresh === 0 && !options.always) {
             return;
+        }
 
         if (this.pollingInterval) {
             clearInterval(this.pollingInterval);
             this.pollingInterval = null;
         }
 
-        const interval = (this.refresh > 0 ? this.refresh : 1) * 1000;
+        this.lastProgress = -1;
+        this.lastProgressKey = '';
+        const interval = Math.max(1, this.refresh > 0 ? this.refresh : 1) * 1000;
         this.pollingInterval = setInterval(() => {
             const auth = this.auth;
             const apiUrl = `http://${this.addr}/sdapi/v1/progress`;
@@ -939,14 +1213,19 @@ class WebUI {
                     try {
                         const buffer = Buffer.concat(chunks);
                         const jsonData = JSON.parse(buffer.toString());
-                        const progress = jsonData.progress;
-
-                        if (Math.abs(progress - this.lastProgress) >= 0.05 && progress !== 0) {
-                            this.lastProgress = progress;
-                            const image = jsonData.current_image;
-                            const previewData = `data:image/png;base64,${image}`;
-                            sendToRenderer(this.uuid, `updatePreview`, previewData);
-                            sendToRenderer(this.uuid, `updateProgress`, `${Math.floor(progress*100)}`, '100%');
+                        const poll = readWebUIPollProgress(jsonData);
+                        if (!poll.key || poll.key === this.lastProgressKey) {
+                            return;
+                        }
+                        this.lastProgressKey = poll.key;
+                        this.lastProgress = poll.ratio;
+                        if (poll.image.length > 64) {
+                            sendToRenderer(this.uuid, 'updatePreview', `data:image/png;base64,${poll.image}`);
+                        }
+                        if (poll.step != null) {
+                            sendToRenderer(this.uuid, 'updateProgress', poll.step, poll.steps);
+                        } else if (poll.ratio > 0) {
+                            sendToRenderer(this.uuid, 'updateProgress', `${Math.floor(poll.ratio * 100)}`, '100%');
                         }
                     } catch (error) {
                         console.error(`${CAT} Ignore Error: ${error}`);
@@ -1228,6 +1507,10 @@ async function setupGenerateBackendWebUI() {
         return await runWebUI_ControlNet(generateData);
     });
 
+    ipcMain.handle('generate-backend-webui-run-imagesr-upscale', async (event, generateData) => {
+        return await runWebUIImageSRUpscale(generateData);
+    });
+
     ipcMain.handle('generate-backend-webui-start-polling', async (event) => {
         startPollingWebUI();
     });
@@ -1339,6 +1622,100 @@ async function refreshModelLists(generateData) {
     await updateUpscalerModelList(generateData);
 }
 
+function webUIImageSRJobNeedsGate(generateData) {
+    const hifix = generateData?.hifix;
+    if (isWebUIImageSRActive(hifix)) {
+        return true;
+    }
+    const mode = resolveWebUIImageSRMode(hifix);
+    return mode !== WEBUI_MODE_OFF && (hifix?.enable || generateData.hiresFromImage);
+}
+
+async function ensureWebUIImageSRExtension(generateData, backend) {
+    if (!webUIImageSRJobNeedsGate(generateData)) {
+        return null;
+    }
+    // Always re-detect when not already confirmed Forge (stale false / null broke ImageSR jobs).
+    if (backend.isForge !== true) {
+        backend.isForge = await backend.detectBackendType(generateData.addr, generateData.auth);
+    }
+    if (backend.isForge !== true) {
+        return formatImageSRValidationMessage([{ code: 'imagesr_validate_webui_forge_required' }], null);
+    }
+    if (!backend.forgeImageSRSupported) {
+        backend.forgeImageSRSupported = await backend.detectForgeImageSRExtension();
+    }
+    if (!backend.forgeImageSRSupported) {
+        return formatImageSRValidationMessage(
+            [{ code: 'imagesr_validate_extension_missing', detail: FORGE_IMAGESR_PLUGIN_URL }],
+            null,
+        );
+    }
+    return null;
+}
+
+async function validateWebUIImageSRJob(generateData, backend) {
+    return ensureWebUIImageSRExtension(generateData, backend);
+}
+
+export async function validateWebUIImageSRExtension(addr, auth) {
+    const backend = getWebUIBackend(addr);
+    backend.addr = addr;
+    backend.auth = auth || '';
+    const isForge = await backend.detectBackendType(addr, auth);
+    if (!isForge) {
+        return { ok: false, issues: [{ code: 'imagesr_validate_webui_forge_required' }] };
+    }
+    backend.forgeImageSRSupported = await backend.detectForgeImageSRExtension();
+    if (!backend.forgeImageSRSupported) {
+        return {
+            ok: false,
+            issues: [{ code: 'imagesr_validate_extension_missing', detail: FORGE_IMAGESR_PLUGIN_URL }],
+        };
+    }
+    return { ok: true, issues: [] };
+}
+
+async function runWebUIImageSRUpscale(generateData) {
+    const started = await beginWebUIJob(generateData);
+    if (!started.ok) {
+        console.warn(CAT, '[runWebUIImageSRUpscale] WebUI is busy, cannot run new generation, please try again later.');
+        return started.error;
+    }
+    const backend = started.backend;
+    const uuid = started.uuid;
+    const addr = started.addr;
+
+    const imagesrError = await validateWebUIImageSRJob(generateData, backend);
+    if (imagesrError) {
+        await releaseBackendBusy('WebUI', addr, uuid);
+        return `Error: ${imagesrError}`;
+    }
+
+    try {
+        if (backend.uuid !== 'none') {
+            console.log(CAT, 'Running WebUI ImageSR REST upscale with uuid:', generateData.uuid);
+        }
+        const imageData = await backend.runImageSRRestUpscale(generateData);
+        backend.stopPolling();
+        await releaseBackendBusy('WebUI', addr, uuid);
+        if (backend.cancelMark) {
+            return 'Error: Cancelled';
+        }
+        if (typeof imageData === 'string' && imageData.startsWith('Error:')) {
+            console.error(CAT, imageData);
+            return imageData;
+        }
+        sendToRenderer(uuid, 'updateProgress', '100', '100%');
+        return imageData;
+    } catch (error) {
+        backend.stopPolling();
+        console.error(CAT, 'ImageSR REST upscale failed:', error);
+        await releaseBackendBusy('WebUI', addr, uuid);
+        return `Error: ImageSR REST upscale failed: ${error}`;
+    }
+}
+
 async function runWebUI(generateData){
     const started = await beginWebUIJob(generateData);
     if (!started.ok) {
@@ -1350,18 +1727,38 @@ async function runWebUI(generateData){
     const addr = started.addr;
 
     await refreshModelLists(generateData);
-    
-    const result = await backend.setModel(generateData.addr, generateData.model, generateData.auth, 
-            generateData.vae?generateData.vae:{vae_override: false, vae: 'Automatic'},
+
+    const imagesrError = await validateWebUIImageSRJob(generateData, backend);
+    if (imagesrError) {
+        await releaseBackendBusy('WebUI', addr, uuid);
+        return `Error: ${imagesrError}`;
+    }
+
+    const galleryImageB64 = generateData.webuiImageData || generateData.imageData;
+    const imagesrReplaceGallery = resolveWebUIImageSRMode(generateData.hifix) === WEBUI_MODE_DIRECT
+        && Boolean(galleryImageB64);
+    const useGalleryImage = imagesrReplaceGallery;
+
+    let result = '200';
+    if (!imagesrReplaceGallery) {
+        result = await backend.setModel(generateData.addr, generateData.model, generateData.auth,
+            generateData.vae ? generateData.vae : { vae_override: false, vae: 'Automatic' },
             generateData.unet?.clip_type ? { clip_type: generateData.unet.clip_type } : null,
             generateData.img_prefix, generateData.skip_layer);
+    } else if (backend.uuid !== 'none') {
+        console.log(CAT, 'ImageSR replace gallery: skip setModel, using Forge img2img script path');
+    }
 
-    if(result === '200') {
+    if (result === '200') {
         try {
-            if (backend.isForge) await backend.releaseForgeResidentWeights(generateData);
+            if (backend.isForge && !imagesrReplaceGallery) {
+                await backend.releaseForgeResidentWeights(generateData);
+            }
             if(backend.uuid !== 'none')
                 console.log(CAT, 'Running WebUI with uuid:', generateData.uuid);
-            const imageData = await backend.run(generateData);
+            const imageData = useGalleryImage
+                ? await backend.runGalleryHiresFromImage(generateData)
+                : await backend.run(generateData);
             await releaseBackendBusy('WebUI', addr, uuid);
 
             if(backend.cancelMark) {
@@ -1401,6 +1798,12 @@ async function runWebUI_Regional(generateData){
     const addr = started.addr;
 
     await refreshModelLists(generateData);
+
+    const imagesrError = await validateWebUIImageSRJob(generateData, backend);
+    if (imagesrError) {
+        await releaseBackendBusy('WebUI', addr, uuid);
+        return `Error: ${imagesrError}`;
+    }
 
     const result = await backend.setModel(generateData.addr, generateData.model, generateData.auth, 
             generateData.vae?generateData.vae:{vae_override: false, vae: 'Automatic'},
@@ -1554,7 +1957,9 @@ function startPollingWebUI(uuid = 'none') {
 
 function stopPollingWebUI(uuid = 'none') {
     for (const backend of webuiBackends.values()) {
-        if (backend.uuid === uuid) {
+        // Renderer IPC calls with no uuid ('none'): stop every backend poller.
+        // Browser WS passes the real client uuid and only stops that backend.
+        if (uuid === 'none' || backend.uuid === uuid) {
             backend.stopPolling();
         }
     }
@@ -1584,6 +1989,7 @@ function resetModelLists() {
         backend.forgeResident = null;
         backend.residentBaseline = null;
         backend.forgeFp16Supported = false;
+        backend.forgeImageSRSupported = false;
     }
 }
 
@@ -1592,6 +1998,7 @@ export {
     runWebUI,
     runWebUI_Regional,
     runWebUI_ControlNet,
+    runWebUIImageSRUpscale,
     cancelWebUI,
     cancelAllWebUI,
     startPollingWebUI,

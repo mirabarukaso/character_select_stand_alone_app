@@ -943,6 +943,7 @@ export function setupGallery(containerId) {
             loadingOverlay.remove();
         }
         globalThis.mainGallery.isLoading = false;
+        resetGalleryPreviewProgress();
         applyHideLoadingStatus(errorMessage, copyMessage);
         restoreUnminimizedButtonOverlay(buttonOverlay);
     };

@@ -28,7 +28,7 @@ async function decompressImageData(base64Data) {
             }
         }
 
-        decodeImage();
+        void decodeImage();
     });
 }
 
@@ -437,7 +437,7 @@ export async function decodeThumb(character, random_seed = -1) {
             }
         }
 
-        getImage();
+        void getImage();
     });
 }
 

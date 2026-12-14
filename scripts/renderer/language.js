@@ -1,5 +1,7 @@
 import { callback_api_model_type, callback_regional_condition, updateQueuePausedBorder } from './callbacks.js';
 import { hiresCalculate } from './tools/hiresCalculation.js';
+import { imagesrModeLabels, imagesrModeLabelFromKey, syncHifixImagesrUi, unwrapUiValue } from './tools/hifixImagesrUi.js';
+import { invalidateImageSRValidationCache } from './tools/validateImageSR.js';
 import { SAMPLER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_COMFYUI, SCHEDULER_WEBUI } from '../types.js';
 import { updateUiLayoutLanguage } from './uiLayout.js';
 import { GRID_SIZE_DEFAULT } from './customGallery.js';
@@ -249,6 +251,21 @@ export function updateLanguage(skipLoRA = false, skipRightClick = false) {
     globalThis.hifix.scale.setTitle(LANG.api_hf_scale);
     globalThis.hifix.denoise.setTitle(LANG.api_hf_denoise);
     globalThis.hifix.steps.setTitle(LANG.api_hf_steps);
+    globalThis.hifix.imagesrCreativity?.setTitle(LANG.api_hf_imagesr_creativity);
+    globalThis.hifix.imagesrMode?.setTitle(LANG.api_hf_imagesr_mode);
+    globalThis.hifix.imagesrModel?.setTitle(LANG.api_hf_imagesr_model_path);
+    globalThis.hifix.imagesrTransformerWeights?.setTitle(LANG.api_hf_imagesr_transformer_weights);
+    globalThis.hifix.imagesrDtype?.setTitle(LANG.api_hf_imagesr_dtype_mode);
+    globalThis.hifix.imagesrPassMode?.setTitle(LANG.api_hf_imagesr_pass_mode);
+    globalThis.hifix.imagesrResizeMethod?.setTitle(LANG.api_hf_imagesr_resize_method);
+    globalThis.hifix.imagesrAttention?.setTitle(LANG.api_hf_imagesr_attention);
+    if (globalThis.hifix.imagesrMode) {
+        globalThis.hifix.imagesrMode.setValue(LANG.api_hf_imagesr_mode, imagesrModeLabels(LANG));
+        globalThis.hifix.imagesrMode.updateDefaults(imagesrModeLabelFromKey(LANG, globalThis.globalSettings.api_hf_imagesr_mode));
+    }
+    globalThis.generate.generate_hires_imagesr_2x?.setTitle?.(LANG.run_hires_imagesr_2x_button);
+    globalThis.generate.generate_hires_imagesr_4x?.setTitle?.(LANG.run_hires_imagesr_4x_button);
+    syncHifixImagesrUi();
 
     globalThis.refiner.model.setTitle(LANG.api_refiner_model);
     globalThis.refiner.addnoise.setTitle(LANG.api_refiner_add_noise);
@@ -284,6 +301,7 @@ export function updateSettings() {
     if(!safeCheck)
         return;    
 
+    invalidateImageSRValidationCache();
     const SETTINGS = globalThis.globalSettings;
     const LANG = globalThis.cachedFiles.language[SETTINGS.language];
 
@@ -455,8 +473,17 @@ export function updateSettings() {
 
     globalThis.hifix.colorTransfer.updateDefaults(SETTINGS.api_hf_colortransfer);
     globalThis.hifix.randomSeed.setValue(SETTINGS.api_hf_random_seed);
-    globalThis.hifix.steps.setValue(SETTINGS.api_hf_steps);    
+    globalThis.hifix.steps.setValue(SETTINGS.api_hf_steps);
+    globalThis.hifix.imagesrCreativity?.setValue(SETTINGS.api_hf_imagesr_creativity);
+    globalThis.hifix.imagesrModel?.setValue(SETTINGS.api_hf_imagesr_model);
+    globalThis.hifix.imagesrTransformerWeights?.setValue(SETTINGS.api_hf_imagesr_transformer_weights);
+    globalThis.hifix.imagesrDtype?.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_dtype_mode));
+    globalThis.hifix.imagesrPassMode?.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_pass_mode));
+    globalThis.hifix.imagesrResizeMethod?.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_resize_method));
+    globalThis.hifix.imagesrAttention?.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_attention));
+    globalThis.hifix.imagesrMode?.updateDefaults(imagesrModeLabelFromKey(LANG, SETTINGS.api_hf_imagesr_mode));
     globalThis.hifix.model.setOptions(globalThis.cachedFiles.upscalerList, null, LANG.api_hf_upscaler_selected, SETTINGS.api_hf_upscaler_selected);
+    syncHifixImagesrUi();
 
     globalThis.generate.controlnet?.setValue(SETTINGS.api_controlnet_enable === true);
     globalThis.generate.adetailer?.setValue(SETTINGS.api_adetailer_enable === true);

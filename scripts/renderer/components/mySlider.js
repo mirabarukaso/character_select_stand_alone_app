@@ -74,6 +74,8 @@ export function setupSlider(containerId, spanText = 'mySlider', options = {},  c
         document.body.appendChild(tooltipEl);
     }
     let titleText = spanText;
+    let rangeMin = min;
+    let rangeMax = max;
 
     // Determine if the value should be treated as an integer based on step
     const isIntegerStep = Number.isInteger(step);
@@ -96,10 +98,10 @@ export function setupSlider(containerId, spanText = 'mySlider', options = {},  c
 
     const updatePct = (value) => {
         const numeric = Number.parseFloat(value);
-        const range = max - min;
+        const range = rangeMax - rangeMin;
         const pct = range === 0 || Number.isNaN(numeric)
             ? 0
-            : Math.min(100, Math.max(0, ((numeric - min) / range) * 100));
+            : Math.min(100, Math.max(0, ((numeric - rangeMin) / range) * 100));
         sliderBar.style.setProperty('--pct', `${pct}%`);
     };
 
@@ -179,7 +181,7 @@ export function setupSlider(containerId, spanText = 'mySlider', options = {},  c
         sliderText.addEventListener('input', () => {
             const value = Number.parseFloat(sliderText.value);
 
-            if (value >= min && value <= max) {
+            if (value >= rangeMin && value <= rangeMax) {
                 sliderBar.value = value;
                 updatePct(value);
                 if (callback) {
@@ -229,7 +231,7 @@ export function setupSlider(containerId, spanText = 'mySlider', options = {},  c
 
     return {
         setValue: (value) => {
-            if (value >= min && value <= max) {
+            if (value >= rangeMin && value <= rangeMax) {
                 sliderBar.value = value;
                 if (sliderText) {
                     sliderText.value = value;
@@ -256,6 +258,41 @@ export function setupSlider(containerId, spanText = 'mySlider', options = {},  c
             sliderSpan.textContent = text;
             if (tooltipEl) {
                 tooltipEl.textContent = formatHint();
+            }
+        },
+        setRange: ({ min: nextMin, max: nextMax, step: nextStep }) => {
+            rangeMin = nextMin;
+            rangeMax = nextMax;
+            sliderBar.min = String(nextMin);
+            sliderBar.max = String(nextMax);
+            sliderBar.step = String(nextStep);
+            if (sliderText) {
+                sliderText.min = String(nextMin);
+                sliderText.max = String(nextMax);
+                sliderText.step = String(nextStep);
+            }
+            const current = Number.parseFloat(sliderBar.value);
+            const clamped = Math.min(nextMax, Math.max(nextMin, current));
+            if (clamped !== current) {
+                sliderBar.value = String(clamped);
+                if (sliderText) {
+                    sliderText.value = String(clamped);
+                }
+                if (callback) {
+                    callback(getTypedValue(clamped));
+                }
+            }
+            updatePct(sliderBar.value);
+            if (tooltipEl) {
+                tooltipEl.textContent = formatHint(sliderBar.value);
+            }
+        },
+        setEnable: (enable) => {
+            container.style.opacity = enable ? '' : '0.45';
+            container.style.pointerEvents = enable ? '' : 'none';
+            sliderBar.disabled = !enable;
+            if (sliderText) {
+                sliderText.disabled = !enable;
             }
         }
     };

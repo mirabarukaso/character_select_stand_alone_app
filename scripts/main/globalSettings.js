@@ -174,6 +174,14 @@ const defaultSettings = {
     "api_hf_colortransfer": "Mean",
     "api_hf_random_seed": false,
     "api_hf_steps": 20,
+    "api_hf_imagesr_mode": "classic",
+    "api_hf_imagesr_model": String.raw`F:\Kandinsky-ImageSR`,
+    "api_hf_imagesr_transformer_weights": "",
+    "api_hf_imagesr_dtype_mode": "fp16_cast",
+    "api_hf_imagesr_creativity": 4,
+    "api_hf_imagesr_pass_mode": "auto",
+    "api_hf_imagesr_resize_method": "lanczos",
+    "api_hf_imagesr_attention": "native",
     
     "api_refiner_enable": false,
     "api_refiner_add_noise": true,
@@ -233,6 +241,7 @@ function normalizeCharacterWeights(rawWeights, fromLegacyNineSlot) {
     });
 }
 
+// eslint-disable-next-line sonarjs/cognitive-complexity
 function migrateViewTagSettings(settings) {
     if (!settings || typeof settings !== 'object') {
         return settings;

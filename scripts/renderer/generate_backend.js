@@ -18,6 +18,10 @@ export function from_main_updateGallery(base64, seed, tagsString, info){
 }
 
 export function from_main_updatePreview(base64){
+    // Ignore late WebUI poll frames after the job already hid loading.
+    if (!globalThis.mainGallery?.isLoading && !globalThis.inGenerating) {
+        return;
+    }
     const buttonOverlay = document.getElementById('cg-button-overlay');
     if (buttonOverlay?.dataset.minimized === 'true' || globalThis.globalSettings.gallery_preview) {
         const created = globalThis.mainGallery?.attachGalleryPreview?.(base64) === true;
@@ -45,12 +49,27 @@ export function from_main_updatePreview(base64){
     } 
 }
 
+function updateLoadingOverlayProgress() {
+    const bar = document.getElementById('cg-loading-overlay-progress');
+    const track = bar?.parentElement;
+    if (!bar || !track) {
+        return;
+    }
+    track.hidden = galleryPreviewProgress <= 0;
+    bar.style.width = `${galleryPreviewProgress * 100}%`;
+}
+
 export function from_main_customOverlayProgress(progress, totalProgress){
+    // Ignore late progress ticks after hideLoading (common with ImageSR REST polling races).
+    if (!globalThis.mainGallery?.isLoading && !globalThis.inGenerating) {
+        return;
+    }
     const progressValue = Number.parseFloat(progress);
     const totalValue = Number.parseFloat(totalProgress);
     if (Number.isFinite(progressValue) && Number.isFinite(totalValue) && totalValue > 0) {
         galleryPreviewProgress = Math.min(1, Math.max(0, progressValue / totalValue));
         updateGalleryPreviewProgress();
+        updateLoadingOverlayProgress();
     }
 
     try {

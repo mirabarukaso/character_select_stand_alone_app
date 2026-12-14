@@ -842,6 +842,9 @@ function createLoadingOverlay(loadingMessage, elapsedTimePrefix, elapsedTimeSuff
         className: '',
         content: `
             <img id="cg-loading-overlay-image" src="${currentImage}" alt="Loading">
+            <div class="cg-loading-overlay-progress-track" hidden>
+                <div id="cg-loading-overlay-progress" class="cg-loading-overlay-progress-bar"></div>
+            </div>
             <span class="cg-overlay-title">${loadingMessage || 'Now generating...'}</span>
             <span class="cg-overlay-timer">${elapsedTimePrefix || 'Elapsed time:'} 0 ${elapsedTimeSuffix || 'seconds'}</span>
         `

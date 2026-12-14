@@ -16,6 +16,8 @@ import {
 import { isAutoRetryRunning, startAutoRetry } from './tools/autoRetry.js';
 import { formatBoundingPreview, finalizePositivePrompt } from './bounding.js';
 import { readForgeDtypeSettings } from '../main/sageFp16Switch.js';
+import { getStoredImageSRMode, unwrapUiValue } from './tools/hifixImagesrUi.js';
+import { validateImageSRBeforeGenerate } from './tools/validateImageSR.js';
 import {
     formatViewTagOutput,
     mergeViewTagsCatalog,
@@ -53,6 +55,20 @@ function readPromptSerialized(component, boxKey = null) {
 
 
 export const REPLACE_AI_MARK = '_|REPLACE_AI_PROMPT|_';
+
+export function restoreGenerateIdleButtons() {
+    globalThis.inGenerating = false;
+    globalThis.generate?.showCancelButtons?.(false);
+    globalThis.generate?.generate_single?.setClickable(true);
+    globalThis.generate?.generate_batch?.setClickable(true);
+    globalThis.generate?.generate_same?.setClickable(true);
+    globalThis.generate?.generate_skip?.setClickable(false);
+    globalThis.generate?.generate_skip_current?.setClickable(false);
+    globalThis.generate?.generate_cancel?.setClickable(false);
+    globalThis.generate?.generate_hires?.syncFromGallery?.();
+    globalThis.mainGallery?.hideLoading?.('success', '');
+    globalThis.mainGallery?.syncGalleryStatus?.();
+}
 
 /** Idle → prefer GPU; generating / gallery loading → prefer CPU. */
 export function taggerPreferGpu() {
@@ -204,7 +220,15 @@ export function hashHiresSubmit(seed) {
             denoise: readComponentValue(globalThis.hifix?.denoise),
             steps: readComponentValue(globalThis.hifix?.steps),
             randomSeed: readComponentValue(globalThis.hifix?.randomSeed),
-            colorTransfer: readComponentValue(globalThis.hifix?.colorTransfer)
+            colorTransfer: readComponentValue(globalThis.hifix?.colorTransfer),
+            imagesrMode: getStoredImageSRMode(),
+            imagesrModel: readComponentValue(globalThis.hifix?.imagesrModel),
+            imagesrTransformerWeights: readComponentValue(globalThis.hifix?.imagesrTransformerWeights),
+            imagesrDtype: readComponentValue(globalThis.hifix?.imagesrDtype),
+            imagesrCreativity: readComponentValue(globalThis.hifix?.imagesrCreativity),
+            imagesrPassMode: readComponentValue(globalThis.hifix?.imagesrPassMode),
+            imagesrResizeMethod: readComponentValue(globalThis.hifix?.imagesrResizeMethod),
+            imagesrAttention: readComponentValue(globalThis.hifix?.imagesrAttention),
         },
         refiner: {
             enable: readComponentValue(globalThis.generate?.refiner),
@@ -801,6 +825,7 @@ export async function composeFullPromptPreview() {
     }
 }
 
+// eslint-disable-next-line sonarjs/cognitive-complexity
 export function getLoRAs(apiInterface) {
     const loraData = globalThis.lora.getValues();
     if (!Array.isArray(loraData) || loraData.length === 0 || apiInterface === 'None') {
@@ -981,10 +1006,14 @@ function appendBoundingOutputs(generateData, plainPositive) {
     appendBoundingInfo(`${generateData.positive}\n`);
 }
 
-export function formatQueueJobSeed(seed, hifixEnabled, lang, adEnabled = false) {
+export function formatQueueJobSeed(seed, hifixEnabled, lang, adEnabled = false, imagesrMode = 'classic') {
     let label = `${seed}`;
     if (hifixEnabled) {
         label = `${label} ${lang?.generate_hires_mark || 'Hires'}`;
+
+        if (imagesrMode && imagesrMode !== 'classic') {
+            label = `${label} ${lang?.generate_imagesr_mark || 'ImageSR'}`;
+        }
     }
     if (adEnabled) {
         label = `${label} ${lang?.generate_adetailer_mark || 'AD'}`;
@@ -1006,17 +1035,74 @@ export function hasActiveAdSlots() {
     return false;
 }
 
+function readHifixText(widget, settingsKey, fallback = '') {
+    const settings = globalThis.globalSettings || {};
+    const fromWidget = unwrapUiValue(widget?.getValue?.());
+    if (fromWidget != null && fromWidget !== '') {
+        return fromWidget;
+    }
+    const fromSettings = unwrapUiValue(settings[settingsKey]);
+    if (fromSettings != null && fromSettings !== '') {
+        return fromSettings;
+    }
+    return fallback;
+}
+
+function readHifixNumber(widget, settingsKey, fallback) {
+    const settings = globalThis.globalSettings || {};
+    const widgetRaw = widget?.getFloat?.() ?? widget?.getValue?.();
+    const fromWidget = Number(unwrapUiValue(widgetRaw));
+    if (Number.isFinite(fromWidget)) {
+        return fromWidget;
+    }
+    const fromSettings = Number(unwrapUiValue(settings[settingsKey]));
+    return Number.isFinite(fromSettings) ? fromSettings : fallback;
+}
+
+function buildHiFixImageSRPayload() {
+    return {
+        mode: getStoredImageSRMode(),
+        model: readHifixText(globalThis.hifix?.imagesrModel, 'api_hf_imagesr_model', ''),
+        transformerWeights: readHifixText(globalThis.hifix?.imagesrTransformerWeights, 'api_hf_imagesr_transformer_weights', ''),
+        dtypeMode: readHifixText(globalThis.hifix?.imagesrDtype, 'api_hf_imagesr_dtype_mode', 'fp16_cast'),
+        creativity: readHifixNumber(globalThis.hifix?.imagesrCreativity, 'api_hf_imagesr_creativity', 4),
+        passMode: readHifixText(globalThis.hifix?.imagesrPassMode, 'api_hf_imagesr_pass_mode', 'auto'),
+        resizeMethod: readHifixText(globalThis.hifix?.imagesrResizeMethod, 'api_hf_imagesr_resize_method', 'lanczos'),
+        attention: readHifixText(globalThis.hifix?.imagesrAttention, 'api_hf_imagesr_attention', 'native'),
+    };
+}
+
+function applyImagesrQuickOverride(hifix, imagesrQuick, brownColor) {
+    if (!hifix || !imagesrQuick) {
+        return;
+    }
+    const scale = Number(imagesrQuick.scale);
+    if (!Number.isFinite(scale) || scale < 1) {
+        return;
+    }
+    hifix.enable = true;
+    hifix.scale = scale;
+    hifix.imagesr = {
+        ...buildHiFixImageSRPayload(),
+        mode: imagesrQuick.mode || 'imagesr_replace',
+    };
+    hifix.info = `Hires Fix: [[color=${brownColor}]${hifix.enable}[/color]]\n`;
+    hifix.info += `\tImageSR: [[color=${brownColor}]${hifix.imagesr.mode}[/color]] scale [[color=${brownColor}]${hifix.scale}[/color]] creativity [[color=${brownColor}]${hifix.imagesr.creativity}[/color]]\n`;
+}
+
 export function createHiFix(randomSeed, apiInterface, brownColor, forceEnable = false){
     const hfSeed = generateRandomSeed();
+    const imagesr = buildHiFixImageSRPayload();
     let hifix = {
         enable: forceEnable || globalThis.generate.hifix.getValue(),
-        model: globalThis.hifix.model.getValue(),
-        colorTransfer: globalThis.hifix.colorTransfer.getValue(),
+        model: readHifixText(globalThis.hifix.model, 'api_hf_upscaler_selected', ''),
+        colorTransfer: readHifixText(globalThis.hifix.colorTransfer, 'api_hf_colortransfer', 'None'),
         randomSeed: globalThis.hifix.randomSeed.getValue(),
         seed: globalThis.hifix.randomSeed.getValue()?hfSeed:randomSeed,
-        scale: globalThis.hifix.scale.getFloat(),
-        denoise: globalThis.hifix.denoise.getFloat(),
-        steps: globalThis.hifix.steps.getValue(),
+        scale: readHifixNumber(globalThis.hifix.scale, 'api_hf_scale', 1.5),
+        denoise: readHifixNumber(globalThis.hifix.denoise, 'api_hf_denoise', 0.4),
+        steps: readHifixNumber(globalThis.hifix.steps, 'api_hf_steps', 20),
+        imagesr,
         info: ''
     }
     if(hifix.enable) {        
@@ -1026,6 +1112,9 @@ export function createHiFix(randomSeed, apiInterface, brownColor, forceEnable = 
         if(hifix.randomSeed) {
             hifix.info += `\tHires Fix Seed: [[color=${brownColor}]${hfSeed}[/color]]\n`;            
             hifix.seed = hfSeed;
+        }
+        if ((apiInterface === 'ComfyUI' || apiInterface === 'WebUI') && imagesr.mode !== 'classic') {
+            hifix.info += `\tImageSR: [[color=${brownColor}]${imagesr.mode}[/color]] scale [[color=${brownColor}]${hifix.scale}[/color]] creativity [[color=${brownColor}]${imagesr.creativity}[/color]]\n`;
         }
     }
 
@@ -1113,6 +1202,80 @@ export function dataUrlToUint8Array(image) {
         console.error('Error converting data URL to bytes:', error);
         return null;
     }
+}
+
+function asImageDataUrl(imageData) {
+    const src = String(imageData || '').trim();
+    if (!src) {
+        return '';
+    }
+    return src.startsWith('data:') ? src : `data:image/png;base64,${src}`;
+}
+
+/** Natural pixel size of a data-URL / raw base64 image. */
+export function getImageDataDimensions(imageData) {
+    const src = asImageDataUrl(imageData);
+    if (!src) {
+        return Promise.resolve(null);
+    }
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const width = Number(img.naturalWidth) || 0;
+            const height = Number(img.naturalHeight) || 0;
+            resolve(width > 0 && height > 0 ? { width, height } : null);
+        };
+        img.onerror = () => resolve(null);
+        img.src = src;
+    });
+}
+
+/**
+ * Queue / overlay label for ImageSR: "ImageSR 2× Direct | 1024×1536 → 2048×3072".
+ * @param {number|string} scale
+ * @param {{ width?: number, height?: number }|null} dims
+ * @param {object} [lang]
+ */
+export function formatImageSRDirectLabel(scale, dims, lang = {}) {
+    const scaleLabel = Number(scale);
+    const safeScale = Number.isFinite(scaleLabel) && scaleLabel >= 1 ? scaleLabel : 1;
+    const base = (lang.generate_imagesr_direct_prompt || 'ImageSR {0}× Direct')
+        .replace('{0}', `${safeScale}`);
+    const width = Number(dims?.width) || 0;
+    const height = Number(dims?.height) || 0;
+    if (width <= 0 || height <= 0) {
+        return base;
+    }
+    const outW = Math.max(1, Math.round(width * safeScale));
+    const outH = Math.max(1, Math.round(height * safeScale));
+    return `${base} | ${width}×${height} → ${outW}×${outH}`;
+}
+
+function scaleImageDataUrlForPreview(imageData, maxWidth = 256, maxHeight = 384) {
+    const src = asImageDataUrl(imageData);
+    if (!src) {
+        return Promise.resolve('');
+    }
+    return new Promise((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+            const scale = Math.min(1, maxWidth / img.naturalWidth, maxHeight / img.naturalHeight);
+            const width = Math.max(1, Math.round(img.naturalWidth * scale));
+            const height = Math.max(1, Math.round(img.naturalHeight * scale));
+            const canvas = document.createElement('canvas');
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+                resolve(src);
+                return;
+            }
+            ctx.drawImage(img, 0, 0, width, height);
+            resolve(canvas.toDataURL('image/jpeg', 0.85));
+        };
+        img.onerror = () => resolve('');
+        img.src = src;
+    });
 }
 
 async function compressImageDataUrlForComfy(imageDataUrl) {
@@ -1382,7 +1545,7 @@ export function getImageSavePrefix(apiInterface, character_prefix) {
 export async function generateImage(dataPack){
     await requestTaggerOffload();
 
-    const {
+    let {
         loops,
         runSame,
         hiresOneShot = false,
@@ -1390,6 +1553,7 @@ export async function generateImage(dataPack){
         hiresFromImage = false,
         adFromImage = false,
         imageData: galleryImageData = null,
+        imagesrQuick = null,
     } = dataPack;
     const forceHires = hiresOneShot || hiresFromImage;
     const SETTINGS = globalThis.globalSettings;
@@ -1418,6 +1582,19 @@ export async function generateImage(dataPack){
             return;
         }
     }
+    if (hiresFromImage && apiInterface === 'WebUI' && !galleryImageData) {
+        console.error('[generateImage] gallery image missing for WebUI ImageSR hires');
+        return;
+    }
+    let galleryPreviewImage = '';
+    const imagesrPreviewMode = imagesrQuick?.mode || getStoredImageSRMode();
+    if (hiresFromImage && galleryImageData
+        && (imagesrPreviewMode === 'imagesr_replace' || imagesrPreviewMode === 'imagesr_i2i')) {
+        galleryPreviewImage = await scaleImageDataUrlForPreview(galleryImageData);
+    }
+    const imagesrQuickDims = (imagesrQuick && galleryImageData)
+        ? await getImageDataDimensions(galleryImageData)
+        : null;
             
     const negativeColor = (globalThis.globalSettings.css_style==='dark')?'red':'Crimson';
     const brownColor = (globalThis.globalSettings.css_style==='dark')?'BurlyWood':'Brown';    
@@ -1429,6 +1606,9 @@ export async function generateImage(dataPack){
         globalThis.mainGallery.showLoading(LANG.overlay_title, LANG.overlay_te, LANG.overlay_sec);
         globalThis.thumbGallery.clear();
         globalThis.infoBox.image.clear();
+        if (galleryPreviewImage) {
+            from_renderer_generate_updatePreview(galleryPreviewImage);
+        }
     }
 
     for(let loop = 0; loop < loops; loop++){        
@@ -1455,6 +1635,15 @@ export async function generateImage(dataPack){
         if (adFromImage) {
             hifix.enable = false;
             hifix.info = '';
+        }
+        applyImagesrQuickOverride(hifix, imagesrQuick, brownColor);
+        if ((apiInterface === 'ComfyUI' || apiInterface === 'WebUI') && hifix.enable && hifix.imagesr?.mode !== 'classic') {
+            // eslint-disable-next-line no-await-in-loop
+            const imageSrOk = await validateImageSRBeforeGenerate(hifix, apiInterface);
+            if (!imageSrOk) {
+                restoreGenerateIdleButtons();
+                return;
+            }
         }
         const refiner = createRefiner();
 
@@ -1531,6 +1720,11 @@ export async function generateImage(dataPack){
                 hiresFromImage: true,
                 imageData: comfyGalleryImageData,
             } : {}),
+            ...(hiresFromImage && apiInterface === 'WebUI' ? {
+                hiresFromImage: true,
+                webuiImageData: galleryImageData,
+            } : {}),
+            ...(galleryPreviewImage ? { previewImage: galleryPreviewImage } : {}),
             ...(adFromImage && apiInterface === 'ComfyUI' ? {
                 adFromImage: true,
                 imageData: comfyGalleryImageData,
@@ -1538,6 +1732,28 @@ export async function generateImage(dataPack){
         };        
 
         let finalInfo = `${createPromptResult.finalInfo}\n`;
+        if (imagesrQuick) {
+            const scaleLabel = Number(imagesrQuick.scale) || hifix.scale;
+            const imagesrPrompt = formatImageSRDirectLabel(scaleLabel, imagesrQuickDims, LANG);
+            finalInfo += `${imagesrPrompt}\n`;
+            finalInfo += hifix.info;
+            finalInfo += `\n`;
+            generateData.queueManager.finalInfo = finalInfo;
+            const seedLabel = formatQueueJobSeed(
+                createPromptResult.randomSeed,
+                hifix.enable,
+                LANG,
+                false,
+                hifix.imagesr?.mode
+            );
+            globalThis.queueManager.attach(
+                [
+                    LANG.generate_normal.replace('{0}', `${seedLabel} | ${imagesrPrompt}`),
+                    imagesrPrompt,
+                ],
+                generateData
+            );
+        } else {
             finalInfo += `Positive:\n${createPromptResult.positivePromptColored}\n`;
             finalInfo += `Negative:\n[color=${negativeColor}]${generateData.negative}[/color]\n\n`;
             finalInfo += `Layout: [[color=${brownColor}]${generateData.width} x ${generateData.height}[/color]]\t`;
@@ -1549,17 +1765,24 @@ export async function generateImage(dataPack){
             finalInfo += refiner.info;        
             finalInfo +=`\n`;
 
-        generateData.queueManager.finalInfo = finalInfo;
-        
-        const nameList = generateData.queueManager.id.replaceAll('\n', ' | ');
-        const seedLabel = formatQueueJobSeed(createPromptResult.randomSeed, hifix.enable, LANG, adFromImage);
-        globalThis.queueManager.attach(
-            [   (nameList === '') ? LANG.generate_normal.replace('{0}', `${seedLabel} | ${createPromptResult.positivePrompt}`) : 
-                LANG.generate_normal.replace('{0}', `${seedLabel} | ${nameList}`), 
-                createPromptResult.positivePrompt
-            ], 
-            generateData
-        );
+            generateData.queueManager.finalInfo = finalInfo;
+            
+            const nameList = generateData.queueManager.id.replaceAll('\n', ' | ');
+            const seedLabel = formatQueueJobSeed(
+                createPromptResult.randomSeed,
+                hifix.enable,
+                LANG,
+                adFromImage,
+                hifix.imagesr?.mode
+            );
+            globalThis.queueManager.attach(
+                [   (nameList === '') ? LANG.generate_normal.replace('{0}', `${seedLabel} | ${createPromptResult.positivePrompt}`) : 
+                    LANG.generate_normal.replace('{0}', `${seedLabel} | ${nameList}`), 
+                    createPromptResult.positivePrompt
+                ], 
+                generateData
+            );
+        }
     }
 
     globalThis.generate.generate_single.setClickable(true);
@@ -1595,6 +1818,9 @@ export async function startQueue(){
     }
 
     let generateData = globalThis.queueManager.getFirstSlot();
+    if (generateData?.previewImage) {
+        from_renderer_generate_updatePreview(generateData.previewImage);
+    }
     while (generateData) {
         if(globalThis.generate.cancelClicked){
             globalThis.queueManager.removeAll();
@@ -1613,6 +1839,9 @@ export async function startQueue(){
             const finalInfo = String(queueManager.finalInfo).replaceAll(REPLACE_AI_MARK, '');
             globalThis.infoBox.image.appendValue(finalInfo);            
             globalThis.generate.loadingMessage = LANG.generate_start.replace('{0}', `${queueManager.id}`).replace('{1}', `[${queueManager.loop + 1}/${queueManager.loops}]`);
+            if (generateData.previewImage) {
+                from_renderer_generate_updatePreview(generateData.previewImage);
+            }
 
             if(queueManager.isRegional) {
                 generateData.positive_left = String(generateData.positive_left).replaceAll(REPLACE_AI_MARK, '');
@@ -1640,7 +1869,11 @@ export async function startQueue(){
                 globalThis.generate.loadingMessage = `MiraITU: ${generateData.seed}\n${ogResolution} -> ${tgtResolution}\n`;
             }
             result = await startGenerateMiraITU(queueManager.apiInterface, generateData);
-        }        
+        } else {
+            // Unknown / display-only slots (e.g. ImageInfo REST) — skip execution.
+            generateData = globalThis.queueManager.pop();
+            continue;
+        }
 
         // result
         ret = result.ret;
@@ -1746,11 +1979,16 @@ async function runComfyUI(apiInterface, generateData){
             const parsedResult = JSON.parse(result);            
             if (parsedResult.prompt_id) {
                 try {
+                    if (generateData.previewImage) {
+                        from_renderer_generate_updatePreview(generateData.previewImage);
+                    }
+                    // ImageSR has no KSampler previews; keep the first node preview if any.
+                    const skipFirstPreview = !generateData.hiresFromImage;
                     let image;
                     if (globalThis.inBrowser) {
-                        image = await sendWebSocketMessage({ type: 'API', method: 'openWsComfyUI', params: [parsedResult.prompt_id, true, '29'] });
+                        image = await sendWebSocketMessage({ type: 'API', method: 'openWsComfyUI', params: [parsedResult.prompt_id, skipFirstPreview, '29'] });
                     } else {
-                        image = await globalThis.api.openWsComfyUI(parsedResult.prompt_id, true, '29');
+                        image = await globalThis.api.openWsComfyUI(parsedResult.prompt_id, skipFirstPreview, '29');
                     }
 
                     if (globalThis.generate.cancelClicked) {
@@ -1809,6 +2047,9 @@ async function runWebUI(apiInterface, generateData) {
 
     try {
         let result;
+        if (generateData.previewImage) {
+            from_renderer_generate_updatePreview(generateData.previewImage);
+        }
         if (globalThis.inBrowser) {
             result = await sendWebSocketMessage({ type: 'API', method: 'runWebUI', params: [generateData] });
         } else {

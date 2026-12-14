@@ -40,11 +40,20 @@ import { setupImageUploadOverlay } from './renderer/imageInfo.js';
 import { setupThemeToggle } from './renderer/theme.js';
 import { setupRightClickMenu, addSpellCheckSuggestions } from './renderer/components/myRightClickMenu.js';
 import { extractHostPort, hashHiresSubmit, rememberHiresSubmit, hasActiveAdSlots } from './renderer/generate.js';
+import {
+    getStoredImageSRMode,
+    unwrapUiValue,
+    imagesrModeLabels,
+    imagesrModeKeyFromLabel,
+    imagesrModeLabelFromKey,
+    syncHifixImagesrUi,
+} from './renderer/tools/hifixImagesrUi.js';
+import { runImageSRDirectFromImage } from './renderer/tools/imagesrDirect.js';
 import { CLIP_TYPE, CLIP_DEVICE, DIFFUSION_DTYPE, FORGE_UNET_STORAGE_AUTOMATIC, SAMPLER_COMFYUI, SCHEDULER_COMFYUI, SAMPLER_WEBUI, SCHEDULER_WEBUI } from './types.js';
 import { normalizeDiffusionDtype, normalizeForgeStorageDtype, normalizeOverrideVaeMode, OVERRIDE_VAE_MODES } from './main/sageFp16Switch.js';
 import { flushSlots } from './renderer/slots/slotsManager.js';
-import { set_prompt_textBox_Heights } from './renderer/components/componentsManager.js';
 import { hiresCalculate } from './renderer/tools/hiresCalculation.js';
+import { set_prompt_textBox_Heights } from './renderer/components/componentsManager.js';
 import { resetAutoRetry } from './renderer/tools/autoRetry.js';
 import { setupUiLayout } from './renderer/uiLayout.js';
 import { setupBounding } from './renderer/bounding.js';
@@ -216,6 +225,14 @@ export async function setupLeftRight(SETTINGS, FILES, LANG) {
     await setupUiLayout();
 }
 
+async function runGalleryImageSRDirect(scale) {
+    const seed = globalThis.mainGallery?.getHiresTargetSeed?.();
+    if (seed === null || seed === undefined) return;
+    const imageData = globalThis.mainGallery?.getDisplayedImage?.();
+    if (!imageData) return;
+    await runImageSRDirectFromImage({ imageData, scale, seed });
+}
+
 export async function createGenerate(SETTINGS, FILES, LANG) {
     console.log('Creating globalThis.generate');
     globalThis.generate = {
@@ -304,8 +321,9 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
                 const hash = hashHiresSubmit(seed);
                 if (!rememberHiresSubmit(hash)) return;
                 const apiInterface = globalThis.generate?.api_interface?.getValue?.();
-                if (apiInterface === 'ComfyUI') {
-                    const imageData = globalThis.mainGallery?.getDisplayedImage?.();
+                const imageData = globalThis.mainGallery?.getDisplayedImage?.();
+                const imagesrDirect = getStoredImageSRMode() === 'imagesr_replace';
+                if (apiInterface === 'ComfyUI' || (apiInterface === 'WebUI' && imagesrDirect)) {
                     if (!imageData) return;
                     await callback_generate_start('normal', {
                         loops: 1,
@@ -318,6 +336,20 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
                 }
                 await callback_generate_start('normal', {loops:1, runSame:false, hiresOneShot:true, seedOverride: seed});
             }, [{
+                text: LANG.run_hires_imagesr_2x_button || 'ImageSR 2×',
+                title: LANG.run_hires_imagesr_2x_button_tip || '',
+                clickable: false,
+                callback: async () => {
+                    await runGalleryImageSRDirect(2);
+                }
+            }, {
+                text: LANG.run_hires_imagesr_4x_button || 'ImageSR 4×',
+                title: LANG.run_hires_imagesr_4x_button_tip || '',
+                clickable: false,
+                callback: async () => {
+                    await runGalleryImageSRDirect(4);
+                }
+            }, {
                 text: LANG.run_adetailer_button || 'ADetailer',
                 title: LANG.run_adetailer_button_tip || '',
                 clickable: false,
@@ -486,7 +518,9 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
     globalThis.generate.generate_same = createSplitMenuApi(globalThis.generate.generate_batch, 0);
     globalThis.generate.generate_cancel = createSplitMenuApi(globalThis.generate.generate_skip_current, 0);
     globalThis.generate.generate_skip = createSplitMenuApi(globalThis.generate.generate_skip_current, 1);
-    globalThis.generate.generate_adetailer = createSplitMenuApi(globalThis.generate.generate_hires, 0);
+    globalThis.generate.generate_hires_imagesr_2x = createSplitMenuApi(globalThis.generate.generate_hires, 0);
+    globalThis.generate.generate_hires_imagesr_4x = createSplitMenuApi(globalThis.generate.generate_hires, 1);
+    globalThis.generate.generate_adetailer = createSplitMenuApi(globalThis.generate.generate_hires, 2);
 
     globalThis.generate.generate_hires.syncFromGallery = function () {
         const seed = globalThis.mainGallery?.getHiresTargetSeed?.();
@@ -495,9 +529,12 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
         const lang = files?.language?.[globalThis.globalSettings.language] || LANG;
         const apiInterface = globalThis.generate?.api_interface?.getValue?.() || globalThis.globalSettings.api_interface;
         const adReady = apiInterface === 'ComfyUI' && hasActiveAdSlots();
+        const imagesrApi = apiInterface === 'ComfyUI' || apiInterface === 'WebUI';
+        const imagesrReady = imagesrApi && hasImage;
+        const showChevron = hasImage && (adReady || imagesrApi);
         globalThis.generate.generate_hires.setClickable(hasImage);
         globalThis.generate.generate_hires.setTooltip(hasImage ? lang.run_hires_button_tip : lang.run_hires_button_empty);
-        globalThis.generate.generate_hires.setChevronVisibility?.(adReady);
+        globalThis.generate.generate_hires.setChevronVisibility?.(showChevron);
         globalThis.generate.generate_adetailer?.setTitle?.(lang.run_adetailer_button || 'ADetailer');
         globalThis.generate.generate_adetailer?.setClickable?.(adReady && hasImage);
         let adTooltip = lang.run_adetailer_button_empty;
@@ -507,6 +544,18 @@ export async function createGenerate(SETTINGS, FILES, LANG) {
             adTooltip = lang.run_adetailer_button_tip;
         }
         globalThis.generate.generate_adetailer?.setTooltip?.(adTooltip);
+        globalThis.generate.generate_hires_imagesr_2x?.setTitle?.(lang.run_hires_imagesr_2x_button || 'ImageSR 2×');
+        globalThis.generate.generate_hires_imagesr_4x?.setTitle?.(lang.run_hires_imagesr_4x_button || 'ImageSR 4×');
+        globalThis.generate.generate_hires_imagesr_2x?.setClickable?.(imagesrReady);
+        globalThis.generate.generate_hires_imagesr_4x?.setClickable?.(imagesrReady);
+        const sr2Tip = imagesrReady
+            ? (lang.run_hires_imagesr_2x_button_tip || '')
+            : (lang.run_hires_imagesr_quick_unavailable || '');
+        const sr4Tip = imagesrReady
+            ? (lang.run_hires_imagesr_4x_button_tip || '')
+            : (lang.run_hires_imagesr_quick_unavailable || '');
+        globalThis.generate.generate_hires_imagesr_2x?.setTooltip?.(sr2Tip);
+        globalThis.generate.generate_hires_imagesr_4x?.setTooltip?.(sr4Tip);
     };
     globalThis.generate.generate_hires.syncFromGallery();
 
@@ -598,20 +647,61 @@ export async function createPrompt(SETTINGS, FILES, LANG) {
 
 export async function createHifixRefiner(SETTINGS, FILES, LANG) {
     console.log('Creating globalThis.hifix');
+    const modeLabels = imagesrModeLabels(LANG);
     globalThis.hifix = {
-        model: mySimpleList('hires-fix-model', LANG.api_hf_upscaler_selected, globalThis.cachedFiles.upscalerList,
-            (vindex, value) => { globalThis.globalSettings.api_hf_upscaler_selected = value; }, 10, true, true),
-        colorTransfer: mySimpleList('hires-fix-color-transfer', LANG.api_hf_colortransfer, ['None', 'Mean', 'Lab']
-            , (index, value) => { globalThis.globalSettings.api_hf_colortransfer = value; }, 3, false, true),
-        randomSeed: setupCheckbox('hires-fix-random-seed',LANG.api_hf_random_seed, SETTINGS.api_hf_random_seed, true, 
-            (value) => { globalThis.globalSettings.api_hf_random_seed = value; }),
-        scale: setupSlider('hires-fix-scale', LANG.api_hf_scale, {min:1, max:2, step:0.1, defaultValue:SETTINGS.api_hf_scale}, 
+        scale: setupSlider('hires-fix-scale', LANG.api_hf_scale, {min:1, max:2, step:0.1, defaultValue:SETTINGS.api_hf_scale},
             (value) => { globalThis.globalSettings.api_hf_scale = value; hiresCalculate(); }),
-        denoise: setupSlider('hires-fix-denoise', LANG.api_hf_denoise, {min:0.1, max:1, step:0.01, defaultValue:SETTINGS.api_hf_denoise}, 
+        imagesrCreativity: setupSlider('hires-fix-imagesr-creativity', LANG.api_hf_imagesr_creativity,
+            {min:0, max:8, step:1, defaultValue:SETTINGS.api_hf_imagesr_creativity},
+            (value) => { globalThis.globalSettings.api_hf_imagesr_creativity = value; }),
+        imagesrMode: mySimpleList('hires-fix-imagesr-mode', LANG.api_hf_imagesr_mode, modeLabels,
+            (index, value) => {
+                const lang = globalThis.cachedFiles?.language?.[globalThis.globalSettings?.language] || LANG;
+                const label = Array.isArray(value) ? value[0] : value;
+                globalThis.globalSettings.api_hf_imagesr_mode = imagesrModeKeyFromLabel(lang, label);
+                syncHifixImagesrUi();
+            }, 5, false, true),
+        imagesrModel: setupTextbox('hires-fix-imagesr-model', LANG.api_hf_imagesr_model_path, {
+            value: SETTINGS.api_hf_imagesr_model,
+            maxLines: 1,
+        }, true, (value) => { globalThis.globalSettings.api_hf_imagesr_model = value; }),
+        imagesrTransformerWeights: setupTextbox('hires-fix-imagesr-transformer-weights', LANG.api_hf_imagesr_transformer_weights, {
+            value: SETTINGS.api_hf_imagesr_transformer_weights,
+            maxLines: 1,
+        }, true, (value) => { globalThis.globalSettings.api_hf_imagesr_transformer_weights = value; }),
+        imagesrDtype: mySimpleList('hires-fix-imagesr-dtype', LANG.api_hf_imagesr_dtype_mode,
+            ['bf16', 'fp32', 'fp16_cast'], (index, value) => {
+                globalThis.globalSettings.api_hf_imagesr_dtype_mode = unwrapUiValue(value);
+            }, 5, false, true),
+        imagesrPassMode: mySimpleList('hires-fix-imagesr-pass-mode', LANG.api_hf_imagesr_pass_mode,
+            ['auto', 'single', 'cascade'], (index, value) => {
+                globalThis.globalSettings.api_hf_imagesr_pass_mode = unwrapUiValue(value);
+            }, 5, false, true),
+        imagesrResizeMethod: mySimpleList('hires-fix-imagesr-resize-method', LANG.api_hf_imagesr_resize_method,
+            ['lanczos', 'bicubic', 'bilinear', 'area', 'nearest-exact'], (index, value) => {
+                globalThis.globalSettings.api_hf_imagesr_resize_method = unwrapUiValue(value);
+            }, 5, false, true),
+        imagesrAttention: mySimpleList('hires-fix-imagesr-attention', LANG.api_hf_imagesr_attention,
+            ['auto', 'flash', 'flash3', 'native'], (index, value) => {
+                globalThis.globalSettings.api_hf_imagesr_attention = unwrapUiValue(value);
+            }, 5, false, true),
+        model: mySimpleList('hires-fix-model', LANG.api_hf_upscaler_selected, globalThis.cachedFiles.upscalerList,
+            (vindex, value) => { globalThis.globalSettings.api_hf_upscaler_selected = unwrapUiValue(value); }, 10, true, true),
+        colorTransfer: mySimpleList('hires-fix-color-transfer', LANG.api_hf_colortransfer, ['None', 'Mean', 'Lab']
+            , (index, value) => { globalThis.globalSettings.api_hf_colortransfer = unwrapUiValue(value); }, 3, false, true),
+        randomSeed: setupCheckbox('hires-fix-random-seed',LANG.api_hf_random_seed, SETTINGS.api_hf_random_seed, true,
+            (value) => { globalThis.globalSettings.api_hf_random_seed = value; }),
+        denoise: setupSlider('hires-fix-denoise', LANG.api_hf_denoise, {min:0.1, max:1, step:0.01, defaultValue:SETTINGS.api_hf_denoise},
             (value) => { globalThis.globalSettings.api_hf_denoise = value; }),
         steps: setupSlider('hires-fix-steps', LANG.api_hf_steps, {min:1, max:100, step:1, defaultValue:SETTINGS.api_hf_steps},
             (value) => { globalThis.globalSettings.api_hf_steps = value; })
-    }
+    };
+    globalThis.hifix.imagesrMode.updateDefaults(imagesrModeLabelFromKey(LANG, SETTINGS.api_hf_imagesr_mode));
+    globalThis.hifix.imagesrDtype.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_dtype_mode));
+    globalThis.hifix.imagesrPassMode.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_pass_mode));
+    globalThis.hifix.imagesrResizeMethod.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_resize_method));
+    globalThis.hifix.imagesrAttention.updateDefaults(unwrapUiValue(SETTINGS.api_hf_imagesr_attention));
+    syncHifixImagesrUi();
 
     console.log('Creating globalThis.refiner');
     globalThis.refiner = {
@@ -651,9 +741,11 @@ export async function createAI() {
 
 export function showCharacterPickerHint() {
     const LANG = globalThis.cachedFiles?.language?.[globalThis.globalSettings?.language] || {};
-    const message = LANG.character_picker_hint
-        || 'Characters and original characters are chosen from the +Tag button to the top left of Prompt section.';
-    globalThis.overlay?.custom?.createErrorOverlay?.(message, message);
+    const message = LANG.message_imagesr_startup
+        || 'HiRes ImageSR needs ComfyUI_MiraSubPack (ComfyUI) or forge-kandinsky-imagesr-fp16 (Forge Neo).';
+    const link = LANG.message_imagesr_startup_link
+        || 'https://github.com/mirabarukaso/ComfyUI_MiraSubPack\nhttps://github.com/mirabarukaso/forge-kandinsky-imagesr-fp16';
+    globalThis.overlay?.custom?.createErrorOverlay?.(message, link);
 }
 
 async function init(){

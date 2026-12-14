@@ -1,4 +1,11 @@
-2026.12.13 v2.13.4      
+2026.12.14 v2.13.5      
+Add, HiRes Kandinsky ImageSR for ComfyUI (miraSubPack) and Forge Neo ([forge-kandinsky-imagesr-fp16](https://github.com/mirabarukaso/forge-kandinsky-imagesr-fp16)): Classic / ImageSR only / ImageSR + HiFix      
+Add, Gallery `Hires Fix` split menu `ImageSR 2×` / `4×` direct upscale (does not change the HiRes panel)      
+Change, WebUI Classic and ImageSR+HiFix use txt2img `enable_hr`; ImageSR-only / 2× / 4× use Forge img2img      
+Change, Forge ImageSR is detected via `/sdapi/v1/extensions` like forge-turing-fp16      
+
+
+2026.12.13 v2.13.4           
 Add, Prompt `<lora:...>` tags (validated against LoRA list) work with slot priority; Image Saver metadata appends applied LoRA tags      
 Change, ComfyUI LoRA now uses native `LoadLoraModel` / `LoadLoraTextEncoder` stacks instead of Mira `LoRAfromText`      
 Change, `LoRA Slot` now set `CLIP Strength` to `default 0`        
@@ -46,6 +53,8 @@ Bugs fix #107 #108
 
 
 2026.11.10 v2.12.2      
+Add, ComfyUI Hires Fix Kandinsky ImageSR (miraSubPack): classic / ImageSR-only / ImageSR+i2i modes, path validation, Gallery split `ImageSR HiRes` menu (follows panel mode; AD menu unchanged)      
+Add, WebUI/Forge Neo Hires Fix Kandinsky ImageSR (`forge-kandinsky-imagesr-fp16`): always-on script on txt2img HR, gallery img2img standalone / REST upscale+i2i, same HiRes panel settings      
 Add, ComfyUI gallery `Hires Fix` as a one-shot i2i pass (uses the gallery image + current UI model; leaves toggle-on Hires during normal generate unchanged)      
 Add, ComfyUI gallery `ADetailer` via the Hires split menu when AD is enabled and slots are active      
 Change, gallery Hires / AD follow `FP16 Compute`, `Sage Attention`, and `Override VAE`      

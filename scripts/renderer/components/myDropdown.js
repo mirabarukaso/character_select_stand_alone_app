@@ -571,8 +571,27 @@ function createDropdown({
         },
         
         // Private methods (prefixed with _)
+        _showOptionsList: function(index) {
+            if (!filteredOptions[index]?.length) {
+                optionsList.style.display = 'none';
+                optionsList.style.visibility = '';
+                return;
+            }
+            // Hide while measuring so the first open does not flash at (0,0).
+            optionsList.style.visibility = 'hidden';
+            optionsList.style.display = 'block';
+            this._updateOptionsPosition(index);
+            optionsList.style.visibility = '';
+            requestAnimationFrame(() => {
+                if (optionsList.style.display === 'block' && activeInput) {
+                    this._updateOptionsPosition(index);
+                }
+            });
+        },
+
         _closeDropdown: function() {
             optionsList.style.display = 'none';
+            optionsList.style.visibility = '';
             for (let index = 0; index < inputs.length; index++) {
                 inputs[index].value = valueOnly ? selectedValues[index] : selectedKeys[index];
                 isEditing[index] = false;
@@ -632,7 +651,9 @@ function createDropdown({
             optionsList.appendChild(fragment);
     
             requestAnimationFrame(() => {
-                this._updateOptionsPosition(activeIndex);
+                if (optionsList.style.display === 'block' && activeInput) {
+                    this._updateOptionsPosition(activeIndex);
+                }
             });
             
             optionsList.onclick = (e) => {
@@ -776,31 +797,36 @@ function createDropdown({
         _updateOptionsPosition: function(index) {
             if (!activeInput) activeInput = inputs[index];
             const inputRect = activeInput.getBoundingClientRect();
-            const actualOptionsHeight = 30 * height;
-            let maxHeight = Math.min(actualOptionsHeight, globalThis.innerHeight * 0.8);
+            const itemCount = Math.max(1, optionsList.children.length || height);
+            const estimatedHeight = 30 * itemCount;
+            const measuredHeight = optionsList.scrollHeight || 0;
+            const neededHeight = Math.min(
+                measuredHeight > 0 ? measuredHeight : estimatedHeight,
+                globalThis.innerHeight * 0.8
+            );
             const spaceBelow = globalThis.innerHeight - inputRect.bottom;
             const spaceAbove = inputRect.top;
-            const showAbove = spaceBelow < maxHeight && spaceAbove >= maxHeight;
-    
-            if(showAbove){
-                maxHeight = Math.min(optionsList.scrollHeight, globalThis.innerHeight * 0.8);
-            }
-    
-            const styles = {
-                width: `${Math.min(inputRect.width, 600)}px`,
-                left: `${inputRect.left + globalThis.scrollX}px`,
-                top: showAbove
-                    ? `${inputRect.top + globalThis.scrollY - maxHeight}px`
-                    : `${inputRect.bottom + globalThis.scrollY}px`,
+            const showAbove = spaceBelow < neededHeight && spaceAbove > spaceBelow;
+            const maxHeight = Math.min(
+                neededHeight,
+                showAbove ? spaceAbove : Math.max(spaceBelow, neededHeight),
+                globalThis.innerHeight * 0.8
+            );
+            const menuWidth = Math.min(inputRect.width, 600);
+            const left = Math.max(0, Math.min(inputRect.left, globalThis.innerWidth - menuWidth));
+            const top = showAbove
+                ? Math.max(0, inputRect.top - maxHeight)
+                : inputRect.bottom;
+
+            // fixed + viewport coords: stable on first open and inside scrolled panels
+            Object.assign(optionsList.style, {
+                position: 'fixed',
+                width: `${menuWidth}px`,
+                left: `${left}px`,
+                top: `${top}px`,
                 zIndex: '10002',
-                maxHeight: `${maxHeight}px`
-            };
-    
-            if (showAbove && styles.top < globalThis.scrollY) {
-                styles.top = globalThis.scrollY;
-            }
-    
-            Object.assign(optionsList.style, styles);
+                maxHeight: `${Math.max(1, maxHeight)}px`,
+            });
         }
     };
     
@@ -880,8 +906,7 @@ function createDropdown({
                 }
 
                 dropdown._updateOptionsList(index, input.value ? input.value.toLowerCase() : null);
-                dropdown._updateOptionsPosition(index);
-                optionsList.style.display = filteredOptions[index].length > 0 ? 'block' : 'none';
+                dropdown._showOptionsList(index);
                 input.focus();
             });
 
@@ -925,6 +950,7 @@ function createDropdown({
 
             if (activeInput === input && optionsList.style.display === 'block') {
                 optionsList.style.display = 'none';
+                optionsList.style.visibility = '';
                 activeInput = null;
                 activeDropdownsRegistry.setActive(null);
             } else {
@@ -936,7 +962,7 @@ function createDropdown({
                 activeInput = input;
                 filteredOptions[index] = [...options[index]];
                 dropdown._updateOptionsList(index);
-                optionsList.style.display = filteredOptions[index].length > 0 ? 'block' : 'none';
+                dropdown._showOptionsList(index);
                 input.value = valueOnly ? selectedValues[index] : selectedKeys[index];
             }
             });

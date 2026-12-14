@@ -2,7 +2,8 @@ import { generateRandomSeed, resolveGenerateSeed, getLoRAs, replaceWildcardsAsyn
     getViewTags, createHiFix, formatQueueJobSeed, createRefiner, extractHostPort, checkVpred, extractAPISecure,
     createControlNet, createADetailer, toggleQueueColor, startQueue, previewRegionalCharacters,
     updateADetailerModelList, getImageSavePrefix, readSkipLayer,
-    getPreviewSeed, getPreviewThemeColors, appendPreviewMetaInfo, resolveCharacterSlot } from './generate.js';
+    getPreviewSeed, getPreviewThemeColors, appendPreviewMetaInfo, resolveCharacterSlot,
+    restoreGenerateIdleButtons } from './generate.js';
 import { processRandomString } from './tools/nestedBraceParsing.js';
 import { sendWebSocketMessage } from '../webserver/front/wsRequest.js';
 import { filterPrompts } from './prompt/promptFilter.js';
@@ -12,6 +13,7 @@ import {
     formatAliasConvertFinalInfo,
 } from './prompt/aliasCanonicalize.js';
 import { readForgeDtypeSettings } from '../main/sageFp16Switch.js';
+import { validateImageSRBeforeGenerate } from './tools/validateImageSR.js';
 import { serializePromptTextFast } from './prompt/promptSerialize.js';
 import { getPromptTextColor } from './prompt/promptTagMode.js';
 import {
@@ -513,6 +515,14 @@ export async function generateRegionalImage(dataPack){
         const createPromptResult = await createPrompt(runSame, '', apiInterface, (loops > 1)?loop:-1, seedOverride, hiresOneShot); // NOSONAR
 
         const hifix = createHiFix(createPromptResult.randomSeed, apiInterface,brownColor, hiresOneShot);
+        if ((apiInterface === 'ComfyUI' || apiInterface === 'WebUI') && hifix.enable && hifix.imagesr?.mode !== 'classic') {
+            // eslint-disable-next-line no-await-in-loop
+            const imageSrOk = await validateImageSRBeforeGenerate(hifix, apiInterface);
+            if (!imageSrOk) {
+                restoreGenerateIdleButtons();
+                return;
+            }
+        }
         const refiner = createRefiner();
         const regional = createRegional(apiInterface);
 
@@ -613,7 +623,13 @@ export async function generateRegionalImage(dataPack){
 
         const nameList = generateData.queueManager.id.replaceAll('\n', ' | ');
         const fullPrompt = `${createPromptResult.positivePromptLeft}\n${createPromptResult.positivePromptRight}`;
-        const seedLabel = formatQueueJobSeed(createPromptResult.randomSeed, generateData.hifix?.enable, LANG);
+        const seedLabel = formatQueueJobSeed(
+            createPromptResult.randomSeed,
+            generateData.hifix?.enable,
+            LANG,
+            false,
+            generateData.hifix?.imagesr?.mode
+        );
         globalThis.queueManager.attach(
             [   (nameList === '') ? LANG.generate_regional.replace('{0}', `${seedLabel} | ${fullPrompt}`) : 
                 LANG.generate_regional.replace('{0}', `${seedLabel} | ${nameList}`), 

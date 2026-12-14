@@ -425,6 +425,82 @@ function closeEditors() {
     document.querySelectorAll('.prompt-pinned-tag-suggest').forEach((el) => el.remove());
 }
 
+function dockOfItem(item) {
+    return item?.dock === 'bottom' ? 'bottom' : 'top';
+}
+
+/** Insert index among dock chips by pointer vs chip midpoints (flex-wrap aware). */
+function insertIndexInDock(chipsEl, clientX, clientY) {
+    const chips = [...chipsEl.querySelectorAll(
+        '.prompt-pinned-tag-chip:not(.prompt-pinned-tag-chip-ghost)'
+    )];
+    for (let i = 0; i < chips.length; i += 1) {
+        const rect = chips[i].getBoundingClientRect();
+        const midX = rect.left + rect.width / 2;
+        if (clientY < rect.top) {
+            return i;
+        }
+        if (clientY <= rect.bottom && clientX < midX) {
+            return i;
+        }
+    }
+    return chips.length;
+}
+
+function pairedPromptBox(key) {
+    if (!globalThis.globalSettings?.regional_condition) {
+        return null;
+    }
+    if (key === 'positive') {
+        return 'positive_right';
+    }
+    if (key === 'positive_right') {
+        return 'positive';
+    }
+    return null;
+}
+
+function formatItemForTextarea(item) {
+    const text = String(item?.text || '').trim();
+    if (!text) {
+        return '';
+    }
+    const weight = Number.parseFloat(item.weight);
+    if (Number.isFinite(weight) && weight > 0 && weight !== 1) {
+        return `(${text}:${weight})`;
+    }
+    return text;
+}
+
+function isNoOpMove(items, fromIndex, toDock, toDockIndex) {
+    const list = Array.isArray(items) ? items : [];
+    if (fromIndex < 0 || fromIndex >= list.length) {
+        return true;
+    }
+    const fromDock = dockOfItem(list[fromIndex]);
+    const fromLocal = dockLocalIndex(list, fromIndex);
+    if (fromDock !== toDock) {
+        return false;
+    }
+    // Insert before self or before the next sibling → same order.
+    return toDockIndex === fromLocal || toDockIndex === fromLocal + 1;
+}
+
+function dockLocalIndex(items, globalIndex) {
+    const list = Array.isArray(items) ? items : [];
+    if (globalIndex < 0 || globalIndex >= list.length) {
+        return 0;
+    }
+    const want = dockOfItem(list[globalIndex]);
+    let local = 0;
+    for (let i = 0; i < globalIndex; i += 1) {
+        if (dockOfItem(list[i]) === want) {
+            local += 1;
+        }
+    }
+    return local;
+}
+
 /**
  * @param {Record<string, HTMLElement>} containers map boxKey -> .prompt-* container
  */
@@ -452,43 +528,10 @@ export function setupPromptPinnedTagBars(containers) {
         }
     }
 
-    function dockOfItem(item) {
-        return item?.dock === 'bottom' ? 'bottom' : 'top';
-    }
-
-    function dockLocalIndex(items, globalIndex) {
-        const list = Array.isArray(items) ? items : [];
-        if (globalIndex < 0 || globalIndex >= list.length) {
-            return 0;
-        }
-        const want = dockOfItem(list[globalIndex]);
-        let local = 0;
-        for (let i = 0; i < globalIndex; i += 1) {
-            if (dockOfItem(list[i]) === want) {
-                local += 1;
-            }
-        }
-        return local;
-    }
-
-    function isNoOpMove(items, fromIndex, toDock, toDockIndex) {
-        const list = Array.isArray(items) ? items : [];
-        if (fromIndex < 0 || fromIndex >= list.length) {
-            return true;
-        }
-        const fromDock = dockOfItem(list[fromIndex]);
-        const fromLocal = dockLocalIndex(list, fromIndex);
-        if (fromDock !== toDock) {
-            return false;
-        }
-        // Insert before self or before the next sibling → same order.
-        return toDockIndex === fromLocal || toDockIndex === fromLocal + 1;
-    }
-
     function openEditor(boxKey, index, anchor) {
         const editKey = `${boxKey}:${index}`;
         const existing = document.querySelector('.prompt-pinned-tag-editor');
-        if (existing && existing._editKey === editKey) {
+        if (existing?._editKey === editKey) {
             closeEditors();
             return;
         }
@@ -706,7 +749,7 @@ export function setupPromptPinnedTagBars(containers) {
         topHost.className = 'prompt-pinned-tags dock-top';
         topHost.dataset.box = boxKey;
         topHost.dataset.dock = 'top';
-        topHost.setAttribute('data-layout-no-empty-drag', 'true');
+        topHost.dataset.layoutNoEmptyDrag = 'true';
         const topChips = document.createElement('div');
         topChips.className = 'prompt-pinned-tags-chips';
         topChips.dataset.layoutNoEmptyDrag = 'true';
@@ -716,7 +759,7 @@ export function setupPromptPinnedTagBars(containers) {
         bottomHost.className = 'prompt-pinned-tags dock-bottom';
         bottomHost.dataset.box = boxKey;
         bottomHost.dataset.dock = 'bottom';
-        bottomHost.setAttribute('data-layout-no-empty-drag', 'true');
+        bottomHost.dataset.layoutNoEmptyDrag = 'true';
         const bottomChips = document.createElement('div');
         bottomChips.className = 'prompt-pinned-tags-chips';
         bottomChips.dataset.layoutNoEmptyDrag = 'true';
@@ -727,14 +770,10 @@ export function setupPromptPinnedTagBars(containers) {
         const mountParent = relative?.parentElement || wrapper;
 
         if (relative) {
-            mountParent.insertBefore(topHost, relative);
-            if (relative.nextSibling) {
-                mountParent.insertBefore(bottomHost, relative.nextSibling);
-            } else {
-                mountParent.appendChild(bottomHost);
-            }
+            relative.before(topHost);
+            relative.after(bottomHost);
         } else {
-            mountParent.insertBefore(topHost, mountParent.firstChild);
+            mountParent.prepend(topHost);
             mountParent.appendChild(bottomHost);
         }
 
@@ -772,37 +811,6 @@ export function setupPromptPinnedTagBars(containers) {
             }
         }
 
-        /** Insert index among dock chips by pointer vs chip midpoints (flex-wrap aware). */
-        function insertIndexInDock(chipsEl, clientX, clientY) {
-            const chips = [...chipsEl.querySelectorAll(
-                '.prompt-pinned-tag-chip:not(.prompt-pinned-tag-chip-ghost)'
-            )];
-            for (let i = 0; i < chips.length; i += 1) {
-                const rect = chips[i].getBoundingClientRect();
-                const midX = rect.left + rect.width / 2;
-                if (clientY < rect.top) {
-                    return i;
-                }
-                if (clientY <= rect.bottom && clientX < midX) {
-                    return i;
-                }
-            }
-            return chips.length;
-        }
-
-        function pairedPromptBox(key) {
-            if (!globalThis.globalSettings?.regional_condition) {
-                return null;
-            }
-            if (key === 'positive') {
-                return 'positive_right';
-            }
-            if (key === 'positive_right') {
-                return 'positive';
-            }
-            return null;
-        }
-
         function hostsForBox(key) {
             if (key === boxKey) {
                 return { topHost, bottomHost, topChips, bottomChips };
@@ -821,6 +829,7 @@ export function setupPromptPinnedTagBars(containers) {
             };
         }
 
+        // eslint-disable-next-line sonarjs/cognitive-complexity
         function resolveInsertTarget(clientX, clientY) {
             const ghost = dragState?.ghost;
             const prevVis = ghost?.style.visibility;
@@ -860,9 +869,12 @@ export function setupPromptPinnedTagBars(containers) {
             const destBox = row?.dataset?.box || hitBox || currentBox;
             const toDock = row.dataset.dock === 'bottom' ? 'bottom' : 'top';
             const hosts = hostsForBox(destBox);
-            const chipsEl = hosts
-                ? (toDock === 'bottom' ? hosts.bottomChips : hosts.topChips)
-                : (toDock === 'bottom' ? bottomChips : topChips);
+            let chipsEl;
+            if (hosts) {
+                chipsEl = toDock === 'bottom' ? hosts.bottomChips : hosts.topChips;
+            } else {
+                chipsEl = toDock === 'bottom' ? bottomChips : topChips;
+            }
             return {
                 boxKey: destBox,
                 dock: toDock,
@@ -1091,7 +1103,7 @@ export function setupPromptPinnedTagBars(containers) {
             });
 
             chip.addEventListener('pointermove', (event) => {
-                if (!dragState || dragState.pointerId !== event.pointerId || dragState.chip !== chip) {
+                if (dragState?.pointerId !== event.pointerId || dragState?.chip !== chip) {
                     return;
                 }
                 if (dragState.active) {
@@ -1107,7 +1119,7 @@ export function setupPromptPinnedTagBars(containers) {
             });
 
             const finishClick = (event, commit) => {
-                if (!dragState || dragState.pointerId !== event.pointerId || dragState.chip !== chip) {
+                if (dragState?.pointerId !== event.pointerId || dragState?.chip !== chip) {
                     return;
                 }
                 if (dragState.active) {
@@ -1191,18 +1203,6 @@ export function setupPromptPinnedTagBars(containers) {
             return '';
         }
 
-        function formatItemForTextarea(item) {
-            const text = String(item?.text || '').trim();
-            if (!text) {
-                return '';
-            }
-            const weight = Number.parseFloat(item.weight);
-            if (Number.isFinite(weight) && weight > 0 && weight !== 1) {
-                return `(${text}:${weight})`;
-            }
-            return text;
-        }
-
         /** Top dock → head of textarea; bottom dock → end. */
         function insertToTextarea(raw, dock = 'bottom') {
             const textarea = findTextarea();
@@ -1225,10 +1225,10 @@ export function setupPromptPinnedTagBars(containers) {
                 }
                 cursor = raw.length;
             } else if (/,\s*$/.test(value) || /[,.!?;:，。！？；：]\s*$/.test(value)) {
-                next = `${value.replace(/\s*$/, '')} ${raw}`;
+                next = `${value.trimEnd()} ${raw}`;
                 cursor = next.length;
             } else {
-                next = `${value.replace(/\s*$/, '')}, ${raw}`;
+                next = `${value.trimEnd()}, ${raw}`;
                 cursor = next.length;
             }
             textarea.value = next;

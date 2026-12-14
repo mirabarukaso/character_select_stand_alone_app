@@ -7,6 +7,18 @@ import { WORKFLOW, WORKFLOW_REGIONAL, WORKFLOW_CONTROLNET,
   WORKFLOW_MIRA_ITU_UNET, WORKFLOW_MIRA_ITU_UNET_PREBAKE, WORKFLOW_HIRES_I2I, VAE_LOADER} from './comfyui_workflow.js';
 import { applySageFp16Switch, applyOverrideVae, diffusionLoaderDtype } from './sageFp16Switch.js';
 import { getLoRAList } from './modelList.js';
+import {
+  applyImageSRHifix,
+  isImageSRActive,
+  resolveImageSRMode,
+  COMFY_IMAGESR_NODE_CLASSES,
+  COMFY_IMAGESR_PLUGIN_URL,
+  CHECKPOINT_HIFIX_IMAGESR_PROFILE,
+  UNET_HIFIX_IMAGESR_PROFILE,
+  HIRES_FROM_IMAGE_IMAGESR_PROFILE,
+  REGIONAL_HIFIX_IMAGESR_PROFILE,
+  REGIONAL_UNET_HIFIX_IMAGESR_PROFILE,
+} from './kandinskyImageSR.js';
 
 const CAT = '[ComfyUI]';
 const TIMEOUT = 5000; // 5 seconds timeout for backend response
@@ -128,6 +140,13 @@ function pruneWorkflowNodes(workflow, ids) {
   for (const id of ids) {
     delete workflow[String(id)];
   }
+}
+
+function imageSRProfileWithSkip(profile, skipColorTransfer, adetailer) {
+  return {
+    ...profile,
+    skipColorTransfer: skipColorTransfer && !hasActiveADetailer(adetailer),
+  };
 }
 
 function normalizeLoraName(name) {
@@ -700,7 +719,10 @@ function applyNativeLoraStacks(workflow, generateData = {}) {
     replaceLoraFromTextNode(workflow, id, applied, idRef);
   }
 
-  applyImageSaverLoraMetadata(workflow, stripLoraTags(positive), applied);
+  // ImageSR replace already cleared Image Saver prompt/model metadata — do not re-inject LoRA trailer.
+  if (resolveImageSRMode(generateData.hifix) !== 'imagesr_replace') {
+    applyImageSaverLoraMetadata(workflow, stripLoraTags(positive), applied);
+  }
   // Drop unused HiFix LoRA / encode nodes (e.g. hifix pruned, IPA bypassed hires model).
   pruneOrphanLoraNodes(workflow);
   return workflow;
@@ -733,6 +755,46 @@ function extractPreviewImage(buf) {
         return buf;
     }
     return buf.length > 256 ? buf.subarray(8) : null;
+}
+
+function readComfyProgress(message) {
+  if (message?.type === 'progress') {
+    const value = Number(message.data?.value);
+    const max = Number(message.data?.max);
+    if (Number.isFinite(value) && Number.isFinite(max) && max > 0) {
+      return { value, max };
+    }
+    return null;
+  }
+  if (message?.type !== 'progress_state') {
+    return null;
+  }
+  const nodes = message.data?.nodes;
+  if (!nodes || typeof nodes !== 'object') {
+    return null;
+  }
+  let best = null;
+  for (const info of Object.values(nodes)) {
+    const value = Number(info?.value);
+    const max = Number(info?.max);
+    if (!Number.isFinite(value) || !Number.isFinite(max) || max <= 0) {
+      continue;
+    }
+    const running = info?.state === 'running' || (value > 0 && value < max);
+    if (!best || (running && !best.running) || (running === best.running && max >= best.max && value >= best.value)) {
+      best = { value, max, running };
+    }
+  }
+  return best;
+}
+
+function emitComfyProgress(backend, message) {
+  const progress = readComfyProgress(message);
+  if (!progress) {
+    return;
+  }
+  backend.step += 1;
+  sendToRenderer(backend.uuid, 'updateProgress', progress.value, progress.max);
 }
 
 // eslint-disable-next-line sonarjs/cognitive-complexity
@@ -1697,12 +1759,8 @@ class ComfyUI {
               }
               return;
             }
-          } else if(message.type === 'progress'){
-            this.step += 1;
-            const progress = message.data;
-            if(progress?.value && progress?.max){
-              sendToRenderer(this.uuid, `updateProgress`, progress.value, progress.max);
-            }                    
+          } else if (message.type === 'progress' || message.type === 'progress_state') {
+            emitComfyProgress(this, message);
           }
         } catch (handleErr) {
           console.error(CAT, 'WebSocket JSON handler error:', handleErr?.message || handleErr);
@@ -2050,6 +2108,12 @@ class ComfyUI {
       pruneWorkflowNodes(workflow, [37, 39, 40, 41, 43, 44]);
     }
 
+    applyImageSRHifix(
+      workflow,
+      hifix,
+      imageSRProfileWithSkip(CHECKPOINT_HIFIX_IMAGESR_PROFILE, skipColorTransfer, adetailer)
+    );
+
     return applyNativeLoraStacks(workflow, generateData);
   }
 
@@ -2183,6 +2247,12 @@ class ComfyUI {
 
     workflow = applyADetailerUnet(workflow, adetailer, workflowInfo);
     applySageFp16Switch(workflow, '51', generateData?.forge_dtype);
+    const skipCt = hifix.enable && hifix.colorTransfer === 'None';
+    applyImageSRHifix(
+      workflow,
+      hifix,
+      imageSRProfileWithSkip(UNET_HIFIX_IMAGESR_PROFILE, skipCt, adetailer)
+    );
     return applyNativeLoraStacks(workflow, generateData);
   }
 
@@ -2401,6 +2471,12 @@ class ComfyUI {
       pruneWorkflowNodes(workflow, [37, 39, 40, 41, 43, 44, 54, 55, 56, 57]);
     }
 
+    applyImageSRHifix(
+      workflow,
+      hifix,
+      imageSRProfileWithSkip(REGIONAL_HIFIX_IMAGESR_PROFILE, skipColorTransfer, adetailer)
+    );
+
     return applyNativeLoraStacks(workflow, generateData);
   }
 
@@ -2575,6 +2651,12 @@ class ComfyUI {
       pruneWorkflowNodes(workflow, [28]);
     }
 
+    applyImageSRHifix(
+      workflow,
+      hifix,
+      imageSRProfileWithSkip(REGIONAL_UNET_HIFIX_IMAGESR_PROFILE, skipColorTransfer, adetailer)
+    );
+
     return applyNativeLoraStacks(workflow, generateData);
   }
 
@@ -2720,6 +2802,12 @@ class ComfyUI {
     } else {
       workflow['28'].inputs.method = hifix.colorTransfer;
     }
+
+    applyImageSRHifix(
+      workflow,
+      hifix,
+      imageSRProfileWithSkip(HIRES_FROM_IMAGE_IMAGESR_PROFILE, skipColorTransfer, [])
+    );
 
     return applyNativeLoraStacks(workflow, generateData);
   }
@@ -3604,13 +3692,16 @@ async function runComfyUI(generateData) {
     backend.timeout = generateData.unet?.enable ? 15000 : TIMEOUT;
   } else if (generateData.hiresFromImage) {
     workflow = backend.createWorkflowHiresFromImage(generateData);
-    backend.timeout = generateData.unet?.enable ? 15000 : TIMEOUT;
+    backend.timeout = 15000;
   } else if (generateData.unet?.enable){
     workflow = backend.createWorkflowUNet(generateData);
     backend.timeout = 15000;
   } else {
     workflow = backend.createWorkflow(generateData);
     backend.timeout = TIMEOUT;
+  }
+  if (isImageSRActive(generateData.hifix)) {
+    backend.timeout = 15000;
   }
   workflow = applyOverrideVae(workflow, generateData?.forge_dtype);
   
@@ -3636,6 +3727,9 @@ async function runComfyUI_Regional(generateData) {
   } else {
     workflow = backend.createWorkflowRegional(generateData);
     backend.timeout = TIMEOUT;
+  }
+  if (isImageSRActive(generateData.hifix)) {
+    backend.timeout = 15000;
   }
   workflow = applyOverrideVae(workflow, generateData?.forge_dtype);
   
@@ -3810,6 +3904,90 @@ async function cancelAllComfyUI() {
       console.warn(CAT, 'Failed to cancel ComfyUI job:', error);
     }
   }));
+}
+
+/**
+ * Probe ComfyUI /object_info/{node_class}. Unknown nodes return HTTP 200 + {}.
+ * @returns {Promise<'present'|'missing'|'unreachable'>}
+ */
+function probeComfyObjectInfoNode(addr, nodeClass) {
+  return new Promise((resolve) => {
+    try {
+      const host = String(addr || '').replace(/^https?:\/\//i, '');
+      const apiUrl = `http://${host}/object_info/${encodeURIComponent(nodeClass)}`;
+      const req = net.request({ method: 'GET', url: apiUrl, timeout: TIMEOUT });
+      let body = '';
+      let settled = false;
+      const finish = (status) => {
+        if (settled) return;
+        settled = true;
+        resolve(status);
+      };
+
+      req.on('response', (response) => {
+        response.on('data', (chunk) => {
+          body += chunk;
+        });
+        response.on('end', () => {
+          if (response.statusCode !== 200) {
+            finish('unreachable');
+            return;
+          }
+          try {
+            const info = JSON.parse(body);
+            finish(info && typeof info === 'object' && nodeClass in info ? 'present' : 'missing');
+          } catch {
+            finish('unreachable');
+          }
+        });
+      });
+      req.on('error', () => finish('unreachable'));
+      req.on('timeout', () => {
+        try { req.destroy(); } catch { /* ignore */ }
+        finish('unreachable');
+      });
+      req.end();
+    } catch {
+      resolve('unreachable');
+    }
+  });
+}
+
+/**
+ * Ensure miraSubPack ImageSR nodes are registered on the ComfyUI backend.
+ * @param {string} addr
+ * @returns {Promise<{ ok: boolean, issues: Array<{ code: string, detail?: string }> }>}
+ */
+export async function validateComfyUIImageSRNodes(addr) {
+  if (!addr) {
+    return {
+      ok: false,
+      issues: [{ code: 'imagesr_validate_comfy_object_info_failed', detail: '(empty address)' }],
+    };
+  }
+  const missing = [];
+  for (const nodeClass of COMFY_IMAGESR_NODE_CLASSES) {
+    const status = await probeComfyObjectInfoNode(addr, nodeClass);
+    if (status === 'unreachable') {
+      return {
+        ok: false,
+        issues: [{ code: 'imagesr_validate_comfy_object_info_failed', detail: String(addr) }],
+      };
+    }
+    if (status === 'missing') {
+      missing.push(nodeClass);
+    }
+  }
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      issues: [{
+        code: 'imagesr_validate_comfy_node_missing',
+        detail: `${missing.join(', ')}\n${COMFY_IMAGESR_PLUGIN_URL}`,
+      }],
+    };
+  }
+  return { ok: true, issues: [] };
 }
 
 export {

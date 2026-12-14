@@ -331,6 +331,9 @@ export async function callback_api_interface(index, selectedValue){
 
     globalThis.hifix.model.setValue(LANG.api_hf_upscaler_selected, globalThis.cachedFiles.upscalerList);
 
+    const { syncHifixImagesrUi } = await import('./tools/hifixImagesrUi.js');
+    syncHifixImagesrUi();
+
     syncDiffusionDtypeMenu(globalThis.globalSettings.api_model_type);
     globalThis.generate.generate_hires?.syncFromGallery?.();
 }

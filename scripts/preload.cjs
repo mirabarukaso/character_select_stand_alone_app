@@ -167,6 +167,7 @@ contextBridge.exposeInMainWorld('api', {
   runWebUI: async (generateData) => ipcRenderer.invoke('generate-backend-webui-run', generateData),
   runWebUI_Regional: async (generateData) => ipcRenderer.invoke('generate-backend-webui-run-regional', generateData),
   runWebUI_ControlNet: async (generateData) => ipcRenderer.invoke('generate-backend-webui-run-controlnet', generateData),
+  runWebUIImageSRUpscale: async (generateData) => ipcRenderer.invoke('generate-backend-webui-run-imagesr-upscale', generateData),
   cancelWebUI: async () => ipcRenderer.invoke('generate-backend-webui-cancel'),
   startPollingWebUI: async () => ipcRenderer.invoke('generate-backend-webui-start-polling'),
   stopPollingWebUI: async () => ipcRenderer.invoke('generate-backend-webui-stop-polling'),
@@ -187,6 +188,7 @@ contextBridge.exposeInMainWorld('api', {
   md5Hash: async (input) => ipcRenderer.invoke('md5-hash', input),
   decompressGzip: async (base64Data) => ipcRenderer.invoke('decompress-gzip', base64Data),
   compressGzip: async (byteArray) => ipcRenderer.invoke('compress-gzip', byteArray),
+  validateKandinskyImageSR: async (params) => ipcRenderer.invoke('validate-kandinsky-imagesr', params),
   bcryptHash: async (pass) => ipcRenderer.invoke('bcrypt-hash', pass),
 
   // Image Tagger

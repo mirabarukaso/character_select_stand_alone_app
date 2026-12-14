@@ -11,6 +11,7 @@ import {
 import { callback_regional_condition } from './callbacks.js';
 import { fileToBase64, requestTaggerOffload } from './generate.js';
 import { hiresCalculate } from './tools/hiresCalculation.js';
+import { runImageInfoImageSRDirect } from './tools/imagesrDirect.js';
 
 let cachedImage = '';
 
@@ -414,6 +415,46 @@ export function setupImageUploadOverlay() {
         return miraITUButton;
     }
 
+    function createButtonImageSR(scale) {
+        const SETTINGS = globalThis.globalSettings;
+        const FILES = globalThis.cachedFiles;
+        const LANG = FILES.language[SETTINGS.language];
+        const apiInterface = globalThis.generate.api_interface.getValue();
+        if (apiInterface !== 'ComfyUI' && apiInterface !== 'WebUI') {
+            return document.createElement('div');
+        }
+
+        const button = document.createElement('button');
+        button.className = 'mira-itu';
+        button.textContent = scale === 4
+            ? (LANG.run_hires_imagesr_4x_button || 'ImageSR 4×')
+            : (LANG.run_hires_imagesr_2x_button || 'ImageSR 2×');
+        button.title = scale === 4
+            ? (LANG.run_hires_imagesr_4x_button_tip || '')
+            : (LANG.run_hires_imagesr_2x_button_tip || '');
+
+        button.addEventListener('click', async () => {
+            if (!cachedImage || button.disabled) {
+                return;
+            }
+            button.disabled = true;
+            try {
+                const seed = globalThis.currentImageMetadata
+                    ? findInt('Seed:', String(globalThis.currentImageMetadata.otherParams || '').split('\n'))
+                    : null;
+                hideOverlay();
+                await runImageInfoImageSRDirect({
+                    imageFile: cachedImage,
+                    scale,
+                    seed: seed == null ? undefined : Number(seed),
+                });
+            } finally {
+                button.disabled = false;
+            }
+        });
+        return button;
+    }
+
     function createButtonMetaData() {
         const SETTINGS = globalThis.globalSettings;
         const FILES = globalThis.cachedFiles;
@@ -503,6 +544,8 @@ export function setupImageUploadOverlay() {
         });
         
         buttonContainer.appendChild(createButtonMireITU());
+        buttonContainer.appendChild(createButtonImageSR(2));
+        buttonContainer.appendChild(createButtonImageSR(4));
         buttonContainer.appendChild(createButtonMetaData());
         buttonContainer.appendChild(sendButton);
         buttonContainer.appendChild(copyButton);        
@@ -514,12 +557,9 @@ export function setupImageUploadOverlay() {
         const buttonContainer = document.createElement('div');
         buttonContainer.className = 'metadata-buttons';
 
-        const dummyButton1 = document.createElement('div');
-        const dummyButton2 = document.createElement('div');   
-
-        buttonContainer.appendChild(dummyButton1);
-        buttonContainer.appendChild(dummyButton2);
         buttonContainer.appendChild(createButtonMireITU());
+        buttonContainer.appendChild(createButtonImageSR(2));
+        buttonContainer.appendChild(createButtonImageSR(4));
         buttonContainer.appendChild(createButtonMetaData());
         
         return buttonContainer;

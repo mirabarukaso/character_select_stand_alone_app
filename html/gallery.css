@@ -57,6 +57,7 @@
     box-sizing: border-box;
     background: linear-gradient(45deg, var(--mark), var(--grad-end));
     -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
     pointer-events: none;
@@ -470,6 +471,22 @@
     margin-bottom: 10px;
     opacity: 0.9;
     border-radius: 8px;
+}
+
+.cg-loading-overlay-progress-track {
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--gloss);
+}
+
+.cg-loading-overlay-progress-bar {
+    width: 0;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--inline-positive-2);
+    transition: width 0.12s linear;
 }
 
 .cg-overlay-error {
@@ -1165,13 +1182,13 @@
 }
 
 .image-tagger-compare-send.is-slot-a {
-    background-color: #e67e22;
-    color: #fff;
+    background-color: #b45309;
+    color: #ffffff;
 }
 
 .image-tagger-compare-send.is-slot-b {
-    background-color: #2980b9;
-    color: #fff;
+    background-color: #1a5f8f;
+    color: #ffffff;
 }
 
 .image-tagger-compare-send.is-disabled-compare {
@@ -1199,7 +1216,7 @@
 }
 
 .metadata-buttons {
-    grid-template-columns: 4fr 1fr 1fr 1fr;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
 }
 
 .controlnet-buttons {
@@ -1215,7 +1232,7 @@
     padding: 8px 12px;
     cursor: pointer;
     border-radius: 4px;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease;
     width: 120px;
     text-align: center;
 }
@@ -1393,4 +1410,22 @@
 
 .cg-minimized-generation-preview-container[data-state="error"] .cg-gallery-activity-mark {
     display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [class^="mySlider-"][class*="-bar"]::-webkit-slider-thumb,
+    .cg-resize-handle {
+        transition: none;
+    }
+
+    [class^="mySlider-"][class*="-bar"]:hover::-webkit-slider-thumb,
+    [class^="mySlider-"][class*="-bar"]:active::-webkit-slider-thumb,
+    .cg-resize-handle:hover {
+        transform: none;
+    }
+
+    .cg-mode-switch-spinner,
+    .cg-gallery-activity-spinner {
+        animation: none;
+    }
 }

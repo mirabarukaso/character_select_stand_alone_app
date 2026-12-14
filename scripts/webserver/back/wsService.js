@@ -24,7 +24,7 @@ import { updateWildcards, loadWildcard } from '../../main/wildCards.js';
 import { tagReload, tagGet, tagLookup } from '../../main/prompt/tagAutoComplete_backend.js';
 import { runComfyUI, runComfyUI_Regional, runComfyUI_ControlNet, runComfyUI_MiraITU, 
     openWsComfyUI, closeWsComfyUI, cancelComfyUI, python_runComfyUI } from '../../main/generate_backend_comfyui.js';
-import { runWebUI, runWebUI_Regional, cancelWebUI, startPollingWebUI, stopPollingWebUI, runWebUI_ControlNet, python_runWebUI,
+import { runWebUI, runWebUI_Regional, cancelWebUI, startPollingWebUI, stopPollingWebUI, runWebUI_ControlNet, runWebUIImageSRUpscale, python_runWebUI,
     getControlNetProcessorList, getADetailerModelList, getUpscalersModelList, resetModelLists } from '../../main/generate_backend_webui.js';
 import { remoteAI, localAI, cancelAiRequest } from '../../main/remoteAI_backend.js';
 import { loadAiPromptTemplates, saveAiPromptTemplates, builtinTemplates } from '../../main/aiPromptTemplates.js';
@@ -798,6 +798,24 @@ const methodHandlers = {
     return compressGzipThenBase64(Buffer.from(base64Data, 'base64'));
   },
 
+  'validateKandinskyImageSR': async (params) => {
+    const payload = params[0] || {};
+    const { validateKandinskyImageSRPaths } = await import('../../main/kandinskyImageSRValidate.js');
+    const pathResult = validateKandinskyImageSRPaths(payload);
+    if (!pathResult.ok) {
+      return pathResult;
+    }
+    if (payload.webuiAddr) {
+      const { validateWebUIImageSRExtension } = await import('../../main/generate_backend_webui.js');
+      return validateWebUIImageSRExtension(payload.webuiAddr, payload.webuiAuth || '');
+    }
+    if (payload.comfyAddr) {
+      const { validateComfyUIImageSRNodes } = await import('../../main/generate_backend_comfyui.js');
+      return validateComfyUIImageSRNodes(payload.comfyAddr);
+    }
+    return pathResult;
+  },
+
   // create password
   'bcryptHash': (params) => {
     const pass = params[0];
@@ -817,6 +835,7 @@ const methodHandlers = {
   'runWebUI': (params)=> runWebUI(...params),
   'runWebUI_Regional': (params)=> runWebUI_Regional(...params),
   'runWebUI_ControlNet': (params)=> runWebUI_ControlNet(...params),
+  'runWebUIImageSRUpscale': (params)=> runWebUIImageSRUpscale(...params),
   'cancelWebUI': (_params, uuid)=> cancelWebUI(uuid),
   'startPollingWebUI': (_params, uuid)=> startPollingWebUI(uuid),
   'stopPollingWebUI': (_params, uuid)=> stopPollingWebUI(uuid),

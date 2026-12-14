@@ -807,7 +807,7 @@ body.right-to-left #cg-info-button {
 }
 
 .mydropdown-options {
-    position: absolute;
+    position: fixed;
     border: 2px solid var(--line-soft);
     background-color: var(--overlay);
     color: var(--text);
@@ -3377,6 +3377,39 @@ body.right-to-left #cg-info-button {
     margin-bottom: 4px;
     gap: 16px;
     width: 100%;
+}
+
+.highres-fix-row-scale {
+    grid-template-columns: 1fr;
+}
+
+.highres-fix-row-scale.has-imagesr-creativity {
+    grid-template-columns: 1fr 1fr;
+}
+
+.highres-fix-row-classic-upscaler {
+    grid-template-columns: 1fr;
+}
+
+.highres-fix-imagesr-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    width: 100%;
+}
+
+.highres-fix-imagesr-detail-fields {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    margin-top: 4px;
+    margin-bottom: 4px;
+    gap: 8px 16px;
+    width: 100%;
+}
+
+.hires-fix-imagesr-model,
+.hires-fix-imagesr-transformer-weights {
+    grid-column: 1 / -1;
 }
 
 .regional-condition-settings-1 {

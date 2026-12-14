@@ -171,11 +171,25 @@ export const sharedBodyHTML = `
               <div class="hires-fix-resolution">
                 <span></span>
               </div>
-              <div class="highres-fix-settings-1">
-                <div class="hires-fix-model"></div>
+              <div class="highres-fix-settings-1 highres-fix-row-scale">
                 <div class="hires-fix-scale"></div>
+                <div class="hires-fix-imagesr-creativity"></div>
               </div>
-              <div class="highres-fix-settings-2">
+              <div class="highres-fix-imagesr-settings">
+                <div class="hires-fix-imagesr-mode"></div>
+                <div class="highres-fix-imagesr-detail-fields">
+                  <div class="hires-fix-imagesr-model"></div>
+                  <div class="hires-fix-imagesr-transformer-weights"></div>
+                  <div class="hires-fix-imagesr-dtype"></div>
+                  <div class="hires-fix-imagesr-pass-mode"></div>
+                  <div class="hires-fix-imagesr-resize-method"></div>
+                  <div class="hires-fix-imagesr-attention"></div>
+                </div>
+              </div>
+              <div class="highres-fix-settings-1 highres-fix-row-classic-upscaler">
+                <div class="hires-fix-model"></div>
+              </div>
+              <div class="highres-fix-settings-2 highres-fix-row-classic-extra">
                 <div class="hires-fix-color-transfer"></div>
                 <div class="hires-fix-denoise"></div>
                 <div class="hires-fix-random-seed"></div>
