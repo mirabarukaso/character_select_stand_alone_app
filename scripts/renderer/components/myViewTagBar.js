@@ -48,6 +48,21 @@ function itemKey(item) {
     return `${item.category}:${String(item.text || '').toLowerCase()}`;
 }
 
+function searchClearIcon() {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '1.6');
+    path.setAttribute('stroke-linecap', 'round');
+    svg.appendChild(path);
+    return svg;
+}
+
 function categoryClass(category) {
     if (VIEW_TAG_CATEGORIES.includes(category)) {
         return category;
@@ -371,6 +386,7 @@ export function setupViewTagBar(containerClass) {
     let pickerPage = 'character';
     let favFilter = false;
     let filterCategory = 'all';
+    let pickerSearchQuery = '';
     let dragFrom = -1;
     let activePicker = null;
     let activePickerAnchor = addButton;
@@ -440,6 +456,10 @@ export function setupViewTagBar(containerClass) {
     }
 
     function dismissOverlays() {
+        const liveSearch = activePicker?.querySelector('.prompt-view-tags-search');
+        if (liveSearch) {
+            pickerSearchQuery = liveSearch.value;
+        }
         document.querySelectorAll('.prompt-character-oc-form').forEach((el) => {
             el._autocomplete?.dispose?.();
             el._autocomplete = null;
@@ -908,10 +928,26 @@ export function setupViewTagBar(containerClass) {
             filterCategory = 'all';
         }
 
+        const searchWrap = document.createElement('div');
+        searchWrap.className = 'prompt-view-tags-search-wrap';
         const search = document.createElement('input');
         search.type = 'search';
         search.className = 'prompt-view-tags-search';
         search.placeholder = lang().view_tag_search || 'Search tags…';
+        search.value = pickerSearchQuery;
+        search.autocomplete = 'off';
+        const searchClear = document.createElement('button');
+        searchClear.type = 'button';
+        searchClear.className = 'prompt-view-tags-search-clear';
+        searchClear.title = lang().view_tag_search_clear || 'Clear search';
+        searchClear.setAttribute('aria-label', searchClear.title);
+        searchClear.appendChild(searchClearIcon());
+        searchWrap.append(search, searchClear);
+
+        function syncSearchClear() {
+            searchClear.hidden = !search.value;
+        }
+        syncSearchClear();
 
         const pages = document.createElement('div');
         pages.className = 'prompt-picker-pages';
@@ -1282,13 +1318,26 @@ export function setupViewTagBar(containerClass) {
             event.preventDefault();
             setPickerPage('tags');
         });
-        search.addEventListener('input', () => renderList());
+        search.addEventListener('input', () => {
+            pickerSearchQuery = search.value;
+            syncSearchClear();
+            renderList();
+        });
+        searchClear.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            search.value = '';
+            pickerSearchQuery = '';
+            syncSearchClear();
+            renderList();
+            search.focus({ preventScroll: true });
+        });
         manualBtn.addEventListener('click', (event) => {
             event.preventDefault();
             openManualAdd(manualBtn);
         });
 
-        picker.append(pages, search, tabline, sideRow, list, ocForm, footer);
+        picker.append(pages, searchWrap, tabline, sideRow, list, ocForm, footer);
         document.body.appendChild(picker);
         rebuildTabs();
         renderList();

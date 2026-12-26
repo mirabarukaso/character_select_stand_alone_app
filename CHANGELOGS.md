@@ -1,3 +1,7 @@
+2026.12.14 v2.13.6      
+Fix, Character search keywords flush out after list close       
+
+
 2026.12.14 v2.13.5      
 Add, HiRes Kandinsky ImageSR for ComfyUI (miraSubPack) and Forge Neo ([forge-kandinsky-imagesr-fp16](https://github.com/mirabarukaso/forge-kandinsky-imagesr-fp16)): Classic / ImageSR only / ImageSR + HiFix      
 Add, Gallery `Hires Fix` split menu `ImageSR 2×` / `4×` direct upscale (does not change the HiRes panel)      

@@ -9,7 +9,7 @@ import https from 'node:https';
 import net from 'node:net';
 import express from 'express';
 import helmet from 'helmet';
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import bcrypt from 'bcrypt';
 import { WebSocketServer } from 'ws';
 import { Mutex } from 'async-mutex';
